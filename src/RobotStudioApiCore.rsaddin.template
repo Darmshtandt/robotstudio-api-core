@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RobotStudioAddIn xmlns="urn:abb-robotics-robotstudio-addin" autoLoad="false">
+  <ApplicationId>local.robotstudio.api.core</ApplicationId>
+  <DisplayName>RobotStudio API Core</DisplayName>
+  <Description>Local station inspection and isolated test-station creation template.</Description>
+  <AddInType>General</AddInType>
+  <Assembly>
+    <FileName>RobotStudioApiCore.dll</FileName>
+    <Path>REPLACE_WITH_BUILT_DLL_DIRECTORY</Path>
+  </Assembly>
+  <MinimumHostVersion>26.1</MinimumHostVersion>
+  <Dependencies>Station</Dependencies>
+</RobotStudioAddIn>
