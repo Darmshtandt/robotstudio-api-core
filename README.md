@@ -1,40 +1,47 @@
-# RobotStudio API Core — основа локального API
+# RobotStudio API Core
 
-Это отдельный исходный шаблон, выделенный по опыту проекта паллетирования. Он **не заменяет** и не изменяет действующую надстройку `D:\tuke_work\RoboStud\Project\RobotStudioApi`, её установленный пакет, станцию, контроллер или внешний координатор. Текущий проектный API остаётся источником актуальной функциональности именно для проекта паллетирования: изучайте `RobotStudioApi/DEVELOPMENT.md`, исходники и handoff проекта. Не переносите идентификаторы, пути и логику движения в другую станцию без анализа.
+An experimental local HTTP bridge for ABB RobotStudio. It provides station status, a list of graphical objects, and creation of an empty test station. It does not control RAPID, motors, or robot motion. This independent project is not affiliated with or endorsed by ABB.
 
-## Состав и подтверждённый статус
+## Requirements and status
 
-- `src/Bridge.cs` — отдельная основа локального HTTP-слушателя и очереди работы в UI-потоке RobotStudio. Доступны `GET /api/status`, `GET /api/objects` и новая команда `POST /api/station/create-test` для создания отдельной пустой тестовой станции. Команд запуска, останова, записи RAPID и управления движением нет.
-- `src/RequestPolicy.cs` — проверка метода, Host, Origin и токена.
-- `src/RobotStudioApiCore.csproj` — проект .NET 10 для Windows с параметром пути ABB `RobotStudioBin`. `src/RobotStudioApiCore.rsaddin.template` — исходный шаблон метаданных: путь требует настройки. Отдельная тестовая сборка зарегистрирована в пользовательском каталоге пакетов RobotStudio.
-- `tests/` — автономные проверки правил запросов; они не подключаются к RobotStudio и не проверяют HTTP или ABB SDK в работающем приложении.
+- Windows, RobotStudio 2026.1 or later and a compatible RobotStudio SDK; .NET 10 SDK to build. ABB documents a RobotStudio Premium license requirement for add-ins referencing `ABB.Robotics.RobotStudio.dll`; check the applicable ABB license terms for your installation.
+- Tested on one RobotStudio 2026 installation: loading a test build, creating an empty station, listing objects, and selected HTTP rejection responses. Other installations, versions, real controllers, concurrent use and installation from an `.rspak` archive have not been comprehensively tested.
+- This is an early foundation, not a general-purpose robot control API. `GET /api/status` does not report RAPID execution, motor, controller mode or coordinator state.
 
-02.12.2026 тестовая сборка загружена в RobotStudio 2026 на этом компьютере: через `POST /api/station/create-test` создана пустая станция без контроллера, затем проверено чтение состояния и сначала пустого, затем непустого списка объектов. Проверены HTTP-ответы 401 при отсутствии/ошибке токена, 403 при `Origin`, 405 при неверном методе, 404 для неизвестного маршрута и 409 при попытке создания ещё одной станции с открытым проектом. Это не проверка на другой версии, на реальном контроллере, под нагрузкой или доказательство безопасности от локальных процессов. При изменении версии RobotStudio или RobotWare сначала проверьте SDK и совместимость.
+ABB RobotStudio and its SDK are separate proprietary products. Their DLLs are referenced from the local installation and are not distributed by this repository. Consult ABB's [SDK documentation](https://developercenter.robotstudio.com/api/robotstudio/) and its license terms.
 
-## Сборка и автономная проверка
+## Build and offline tests
 
-Необходимы Windows, установленный RobotStudio с ABB SDK и .NET 10 SDK. Укажите актуальное расположение инструментов для своего компьютера. Например, на компьютере проекта:
+From the repository root, in PowerShell:
 
 ```powershell
-& 'D:\tuke_work\RoboStud\Project\tools\dotnet10\dotnet.exe' build 'D:\tuke_work\RoboStud\robotstudio-api-core\src\RobotStudioApiCore.csproj'
-& 'D:\tuke_work\RoboStud\Project\tools\dotnet10\dotnet.exe' run --project 'D:\tuke_work\RoboStud\robotstudio-api-core\tests\RobotStudioApiCore.Tests.csproj'
+dotnet build .\src\RobotStudioApiCore.csproj
+dotnet run --project .\tests\RobotStudioApiCore.Tests.csproj
 ```
 
-При другом каталоге RobotStudio передайте MSBuild свойство `-p:RobotStudioBin=ПУТЬ_К_BIN`. Ссылки на ABB DLL используют `Private=false`; дистрибутив и лицензия ABB сюда не копируются. Сгенерированные `bin` и `obj` не являются исходниками и исключены через `.gitignore`.
+The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`. For another installation, pass `-p:RobotStudioBin="C:\path\to\RobotStudio\Bin"` to `dotnet build`. The offline tests cover request policy only; they do not exercise RobotStudio or HTTP.
 
-## Использование и расширение
+## Loading the add-in
 
-1. Сначала выясните, нет ли уже подходящего установленного API, и какой проект открыт; соблюдайте ограничения пользователя. Для задачи, где API не требуется, не устанавливайте его.
-2. При необходимости копируйте основу в рабочую папку нового проекта или развивайте её как отдельный проект, не заменяя рабочий мост паллетирования. Сверяйте `RobotStudioBin`, .NET и версию RobotStudio. Для существующей станции учитывайте её файл, несохранённые изменения и состояние контроллера.
-3. Планируйте каждую новую возможность отдельно. Для изменения модели или сигналов нужны точная идентификация станции/объекта, проверка разрешённого состояния, защита исходных объектов и понятные последствия. Мутации и движение не добавлены по умолчанию. Пользовательское разрешение на просмотр не означает разрешения на движение.
-4. Проверяйте новые функции изолированно и затем в согласованной тестовой станции. Если нужна загрузка шаблона как add-in, создайте по `.rsaddin.template` собственный файл с реальным каталогом сборки и настройте совместимую процедуру упаковки RobotStudio; текущий шаблон и регистрация не испытаны. Не изменяйте установленную DLL и не перезапускайте рабочую станцию ради проверки без учёта её состояния и инструкций пользователя.
+`src/RobotStudioApiCore.rsaddin.template` is a development manifest. Copy it to an appropriate RobotStudio add-in location with a `.rsaddin` extension, replace its placeholder path with the build output directory, and follow ABB's [add-in instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Running-an-Add-In.html). A portable release package and its installation procedure have not yet been validated. Do not replace a DLL loaded by a running RobotStudio process. Preserve the current station, unsaved work, controller state and simulation results before restarting.
 
-Listener шаблона ожидает `http://127.0.0.1:8766/`, отбрасывает запросы с `Origin`, проверяет `Host` и заголовок `X-RobotStudio-Token`. При запуске он создаёт новый токен в `%LOCALAPPDATA%\RobotStudioApiCore\token.txt`; не выводите токен и не публикуйте порт в сеть. Защита изолирует доступ к локальному процессу, но не гарантирует конфиденциальность от других процессов с правом читать этот файл. Порт и путь отличаются от прежнего API, однако независимая одновременная работа с другими add-in не проверена.
+## API and security
 
-`GET /api/status` сообщает имя и путь активной станции, dirty-состояние, состояние симуляции и путь загруженной сборки; при отсутствии активной станции её имя и путь равны null. Он **не сообщает** состояние RAPID, моторов, режима или координатора. `GET /api/objects` возвращает графические объекты и глобальные позиции в метрах и углы в радианах; возвращённые начала объектов не обязательно являются TCP или центрами геометрии.
+When loaded, the bridge listens on `http://127.0.0.1:8766/`. It creates a fresh token in `%LOCALAPPDATA%\RobotStudioApiCore\token.txt` at startup. Supply the token in the `X-RobotStudio-Token` request header. Requests with an `Origin` header or a Host other than `127.0.0.1:8766` are rejected. Do not expose the listener to a network, publish the token, or print it in logs. Other local processes able to read the token file can access the API; this is not a security boundary against them.
 
-`POST /api/station/create-test` при отсутствии любых открытых проектов и состоянии симуляции `Init`, `Ready` или `Stopped` создаёт и сохраняет пустую станцию с уникальным именем в `%LOCALAPPDATA%\RobotStudioApiCore\TestStations`. Одна успешная операция и запрет при открытой станции проверены в RobotStudio. Входные имена и пути команда не принимает; виртуальный контроллер и движение не создаёт. Существующую станцию копированием она не создаёт. После ошибки или тайм-аута проверьте состояние и файлы перед повтором: операция могла частично выполниться. Не закрывайте открытый проект и не останавливайте симуляцию без разрешения пользователя. При недоступной станции и ошибках SDK следует исследовать причину, а не считать контроллер остановленным.
+For example, after loading the add-in, obtain status without displaying the token:
 
-Для испытания отдельная сборка размещена в `%LOCALAPPDATA%\ABB\DistributionPackages2\RobotStudioApiCore-Test-0.1.0` и настроена на автоматическую загрузку; оригинальная надстройка не заменялась. Одновременно в одном процессе отвечали обе надстройки, причём тестовый объект для проверки чтения был добавлен через прежний API. Отдельный `test-package\RobotStudioApiCore-0.1.0.rspak` предназначен для дальнейшей установки через RobotStudio; именно процедура установки этого архива через интерфейс не испытывалась. У нового API свой идентификатор, порт и файл токена.
+```powershell
+$token = (Get-Content "$env:LOCALAPPDATA\RobotStudioApiCore\token.txt" -Raw).Trim()
+Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-Token' = $token }
+```
 
-Если пользователь когда-либо согласует испытание загруженного add-in, сначала определите безопасную тестовую станцию, фактическое состояние RobotStudio и контроллера и способ восстановления; убедитесь, что автоматический запуск выключен. Проверка только чтения не должна изменять станцию. Не запускать RAPID или движения в рамках такой проверки.
+- `GET /api/status`: active station name and file path, dirty flag, simulation state, loaded assembly path and UTC timestamp. Station fields may be null.
+- `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. An object origin is not necessarily its TCP or geometric centre.
+- `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations`. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. A timeout or error can occur after partial execution; inspect the actual state and files before retrying.
+
+Do not close an active station, stop a simulation or run robot motion merely to test this API. Use a separately agreed test scenario and preserve unsaved data and transient objects.
+
+## License
+
+The code in this repository is available under the [MIT License](LICENSE). ABB software, SDK and trademarks remain subject to ABB's terms.
