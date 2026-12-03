@@ -5,3 +5,4 @@
 *.rspak
 *.zip
 test-package/
+dist/

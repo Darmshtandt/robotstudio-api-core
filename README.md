@@ -25,6 +25,8 @@ The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStu
 
 `src/RobotStudioApiCore.rsaddin.template` is a development manifest. Copy it to an appropriate RobotStudio add-in location with a `.rsaddin` extension, replace its placeholder path with the build output directory, and follow ABB's [add-in instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Running-an-Add-In.html). A portable release package and its installation procedure have not yet been validated. Do not replace a DLL loaded by a running RobotStudio process. Preserve the current station, unsaved work, controller state and simulation results before restarting.
 
+To build an experimental `.rspak` locally, run `.\scripts\package.ps1` in PowerShell with .NET 10 on `PATH`. Use `-RobotStudioBin 'C:\path\to\RobotStudio\Bin'` for a non-default installation. The script creates an archive in `dist` and refuses to overwrite an existing archive. It does not install or validate the package in RobotStudio. Follow ABB's [package installation instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Installing-an-Add-In.html) only in a suitable test environment.
+
 ## API and security
 
 When loaded, the bridge listens on `http://127.0.0.1:8766/`. It creates a fresh token in `%LOCALAPPDATA%\RobotStudioApiCore\token.txt` at startup. Supply the token in the `X-RobotStudio-Token` request header. Requests with an `Origin` header or a Host other than `127.0.0.1:8766` are rejected. Do not expose the listener to a network, publish the token, or print it in logs. Other local processes able to read the token file can access the API; this is not a security boundary against them.
