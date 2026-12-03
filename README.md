@@ -1,6 +1,6 @@
 # RobotStudio API Core
 
-An experimental local HTTP bridge for ABB RobotStudio. It provides station status, a list of graphical objects, and creation of an empty test station. It does not control RAPID, motors, or robot motion. This independent project is not affiliated with or endorsed by ABB.
+An experimental local HTTP bridge for ABB RobotStudio. It provides station status, a list of graphical objects, creation of an empty test station, and limited edits to API-created box parts. It does not control RAPID, motors, or robot motion. This independent project is not affiliated with or endorsed by ABB.
 
 ## Requirements and status
 
@@ -19,7 +19,7 @@ dotnet build .\src\RobotStudioApiCore.csproj
 dotnet run --project .\tests\RobotStudioApiCore.Tests.csproj
 ```
 
-The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`; it may differ on your machine. Locate the installed `Bin` directory containing `ABB.Robotics.RobotStudio.dll` and, for another installation, pass `-p:RobotStudioBin="X:\path\to\RobotStudio\Bin"` to `dotnet build`. The offline tests cover request policy only; they do not exercise RobotStudio or HTTP.
+The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`; it may differ on your machine. Locate the installed `Bin` directory containing `ABB.Robotics.RobotStudio.dll` and, for another installation, pass `-p:RobotStudioBin="X:\path\to\RobotStudio\Bin"` to `dotnet build`. The offline tests cover request policy and scene-request validation; they do not exercise RobotStudio or HTTP.
 
 ## Loading the add-in
 
@@ -54,8 +54,9 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `GET /api/status`: active station name and file path, dirty flag, simulation state, loaded assembly path and UTC timestamp. Station fields may be null.
 - `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. Returns HTTP 409 with `No active station` if no station is active. An object origin is not necessarily its TCP or geometric centre.
 - `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations`. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. A tester reported that the resulting active station was not visible as a RobotStudio document and Save/Close were unavailable; the cause and a supported UI-opening method are not yet verified. A timeout or error can occur after partial execution; inspect the actual state and files before retrying.
+- `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.
 
-For `POST`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
+For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 
 ```powershell
 Invoke-RestMethod 'http://127.0.0.1:8766/api/station/create-test' -Method Post -Headers @{ 'X-RobotStudio-Token' = $token } -Body ''
@@ -63,9 +64,28 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/station/create-test' -Method Post -
 
 Do not close an active station, stop a simulation or run robot motion merely to test this API. Use a separately agreed test scenario and preserve unsaved data and transient objects.
 
+### Experimental scene edits
+
+These operations require an active station whose `stationId` matches the value returned by `GET /api/status` or `GET /api/objects`, simulator state `Init`, `Ready` or `Stopped`, and no station virtual controllers or attachments. These checks do not establish the state of external controllers or RAPID. Use only a suitable, separately authorized test station; do not assume these guards make changes safe around real equipment. Each edit is an undo step and is not saved automatically. Scene edits have not yet been verified inside RobotStudio.
+
+Send `application/json`, a known `Content-Length` of at most 4096 bytes, and the token header. All fields are required; unknown or duplicate fields are rejected. Coordinates and box dimensions are in metres, rotation is Euler ZYX `[x,y,z]` in radians, and pose is absolute in the world frame. `size` must contain three positive finite numbers; all vectors contain three finite numbers with absolute values at most 10000. Names and IDs are nonempty strings of at most 128 characters. Obtain the object ID from the create response or object listing, not from its display name.
+
+```json
+POST /api/parts/box
+{"stationId":"<stationId>","name":"Box","size":[0.2,0.1,0.1],"translation":[0,0,0],"rotation":[0,0,0]}
+
+POST /api/parts/move
+{"stationId":"<stationId>","objectId":"<objectId>","translation":[0.3,0,0],"rotation":[0,0,0]}
+
+POST /api/parts/delete
+{"stationId":"<stationId>","objectId":"<objectId>"}
+```
+
+Move and delete accept only root-level box parts created through this API during the current add-in session. Existing objects, robot mechanisms and parts from earlier sessions are not editable through these endpoints. The in-memory eligibility list is lost on restart; undo, manual changes or a station switch can also make an object ineligible. A successful response contains `stationId`, `objectId`, `operation` and `saved: false`. Invalid input returns 400; absent or changed station, blocked simulator/controller/attachment state and ineligible parts return 409. Authentication and request policy errors retain their existing behavior. A 500, timeout or lost response can mean a partial or completed change: inspect the station and object list before any retry. Requests are serialized on the UI thread, but do not provide idempotency keys or optimistic concurrency for intervening manual changes. Existing clients with strict response schemas should account for the added `stationId` field in status and object-list responses.
+
 ## Contributing
 
-Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline request-policy tests and does not validate the add-in or RobotStudio integration.
+Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline tests and does not validate the add-in or RobotStudio integration.
 
 ## License
 

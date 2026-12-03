@@ -13,7 +13,8 @@ internal static class RequestPolicy
                 Encoding.UTF8.GetBytes(supplied ?? ""), Encoding.UTF8.GetBytes(expected))) return 401;
         if (method == "GET" && route is "/api/status" or "/api/objects") return 200;
         if (method == "POST" && route == "/api/station/create-test") return 200;
-        if (route is "/api/status" or "/api/objects" or "/api/station/create-test") return 405;
+        if (method == "POST" && route is "/api/parts/box" or "/api/parts/move" or "/api/parts/delete") return 200;
+        if (route is "/api/status" or "/api/objects" or "/api/station/create-test" or "/api/parts/box" or "/api/parts/move" or "/api/parts/delete") return 405;
         return 404;
     }
 }

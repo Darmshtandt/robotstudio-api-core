@@ -1,5 +1,6 @@
 using ABB.Robotics.RobotStudio.Stations;
 using ABB.Robotics.RobotStudio;
+using ABB.Robotics.Math;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
@@ -12,9 +13,11 @@ namespace RobotStudioApiCore;
 public static class Bridge
 {
     private sealed class NoActiveStationException : Exception { }
+    private sealed class SceneConflictException(string message) : Exception(message) { }
     private const string Prefix = "http://127.0.0.1:8766/";
     private const int QueueLimit = 20;
-    private static readonly ConcurrentQueue<(string Route, TaskCompletionSource<object> Result)> Queue = new();
+    private static readonly ConcurrentQueue<(string Route, SceneRequest? Scene, TaskCompletionSource<object> Result)> Queue = new();
+    private static readonly Dictionary<string, (Station Station, Part Part)> ManagedParts = new();
     private static System.Windows.Forms.Timer? timer;
     private static HttpListener? listener;
     private static string token = "";
@@ -67,6 +70,21 @@ public static class Bridge
             int policy = RequestPolicy.Check(request.HttpMethod, route, request.UserHostName,
                 request.Headers["Origin"], request.Headers["X-RobotStudio-Token"], token);
             if (policy != 200) { await Reply(context, policy, new { error = "Request rejected" }); return; }
+            SceneRequest? scene = null;
+            if (route.StartsWith("/api/parts/", StringComparison.Ordinal))
+            {
+                if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
+                    !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
+                { await Reply(context, 400, new { error = "Expected application/json body of 1 to 4096 bytes" }); return; }
+                try
+                {
+                    using var reader = new StreamReader(request.InputStream, Encoding.UTF8, false);
+                    string json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    scene = SceneRequestParser.Parse(route, json);
+                }
+                catch (Exception ex) when (ex is JsonException or FormatException or TimeoutException)
+                { await Reply(context, 400, new { error = "Invalid scene request" }); return; }
+            }
             if (Interlocked.Increment(ref pending) > QueueLimit)
             {
                 Interlocked.Decrement(ref pending);
@@ -74,7 +92,7 @@ public static class Bridge
                 return;
             }
             var result = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Queue.Enqueue((route, result));
+            Queue.Enqueue((route, scene, result));
             try
             {
                 var response = await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -89,7 +107,10 @@ public static class Bridge
             { await Reply(context, 409, new { error = "Test station requires no open projects and an inactive simulator" }); }
             catch (NoActiveStationException)
             { await Reply(context, 409, new { error = "No active station" }); }
-            catch { await Reply(context, 500, new { error = "Station read failed" }); }
+            catch (SceneConflictException ex)
+            { await Reply(context, 409, new { error = ex.Message }); }
+            catch { await Reply(context, 500, new { error = route.StartsWith("/api/parts/", StringComparison.Ordinal)
+                ? "Scene operation failed; inspect actual state before retry" : "Station read failed" }); }
         }
         catch { context.Response.Abort(); }
     }
@@ -119,12 +140,17 @@ public static class Bridge
             }
             var station = Station.ActiveStation;
             if (item.Route == "/api/status")
-                item.Result.TrySetResult(new { station = station?.Name, stationFile = station?.FileInfo?.FullName,
+                item.Result.TrySetResult(new { station = station?.Name, stationId = station?.UniqueId.ToString(), stationFile = station?.FileInfo?.FullName,
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
                     assemblyPath = typeof(Bridge).Assembly.Location, timestampUtc = DateTimeOffset.UtcNow });
             else
             {
                 if (station == null) throw new NoActiveStationException();
+                if (item.Scene != null)
+                {
+                    item.Result.TrySetResult(EditPart(station, item.Route, item.Scene));
+                    return;
+                }
                 var objects = station.GetAllObjects().OfType<GraphicComponent>().Select(o =>
                 {
                     var m = o.Transform.GlobalMatrix;
@@ -133,12 +159,59 @@ public static class Bridge
                         translation = new { x = m.t.x, y = m.t.y, z = m.t.z },
                         eulerZYX = new { x = m.EulerZYX.x, y = m.EulerZYX.y, z = m.EulerZYX.z } };
                 }).ToArray();
-                item.Result.TrySetResult(new { station = station.Name,
+                item.Result.TrySetResult(new { station = station.Name, stationId = station.UniqueId.ToString(),
                     units = new { translation = "m", angles = "rad" }, objects });
             }
         }
         catch (Exception ex) { item.Result.TrySetException(ex); }
         finally { busy = false; Interlocked.Decrement(ref pending); }
+    }
+
+    private static object EditPart(Station station, string route, SceneRequest request)
+    {
+        if (!string.Equals(station.UniqueId.ToString(), request.StationId, StringComparison.Ordinal))
+            throw new SceneConflictException("Active station changed; refresh status");
+        if (Simulator.State.ToString() is not ("Init" or "Ready" or "Stopped") || station.VirtualControllers.Count != 0 || station.Attachments.Count != 0)
+            throw new SceneConflictException("Scene edits require an inactive simulator and no virtual controllers or attachments");
+        Part? part = null;
+        if (route != "/api/parts/box")
+        {
+            if (!ManagedParts.TryGetValue(request.ObjectId!, out var entry) || !ReferenceEquals(entry.Station, station) ||
+                !station.GraphicComponents.Contains(entry.Part))
+                throw new SceneConflictException("Object is not an eligible part created during this add-in session");
+            part = entry.Part;
+        }
+        Project.UndoContext.BeginUndoStep("RobotStudio API Core: edit part");
+        try
+        {
+            if (route == "/api/parts/box")
+            {
+                part = new Part { Name = request.Name! };
+                station.GraphicComponents.Add(part);
+                var s = request.Size!;
+                part.Bodies.Add(Body.CreateSolidBox(Matrix4.Identity, new Vector3(s[0], s[1], s[2])));
+            }
+            if (route != "/api/parts/delete")
+            {
+                var t = request.Translation!;
+                var r = request.Rotation!;
+                part!.Transform.GlobalMatrix = new Matrix4(new Vector3(t[0], t[1], t[2]), new Vector3(r[0], r[1], r[2]));
+            }
+            string id = part!.UniqueId.ToString();
+            if (route == "/api/parts/delete")
+            {
+                if (!station.GraphicComponents.Remove(part, true)) throw new SceneConflictException("Part could not be removed");
+                ManagedParts.Remove(id);
+            }
+            else if (route == "/api/parts/box") ManagedParts[id] = (station, part);
+            return new { stationId = request.StationId, objectId = id, operation = route, saved = false };
+        }
+        catch
+        {
+            Project.UndoContext.CancelUndoStep(CancelUndoStepType.Rollback);
+            throw;
+        }
+        finally { Project.UndoContext.EndUndoStep(); }
     }
 
     private static async Task Reply(HttpListenerContext context, int status, object body)

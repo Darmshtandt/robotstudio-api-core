@@ -6,4 +6,5 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><Compile Include="..\src\RequestPolicy.cs" Link="RequestPolicy.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\SceneRequest.cs" Link="SceneRequest.cs" /></ItemGroup>
 </Project>
