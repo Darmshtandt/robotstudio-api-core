@@ -3,6 +3,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RobotStudioBin Condition="'$(RobotStudioBin)' == ''">C:\Program Files (x86)\ABB\RobotStudio 2026\Bin</RobotStudioBin>
@@ -10,6 +11,8 @@
   <ItemGroup>
     <Reference Include="ABB.Robotics.RobotStudio"><HintPath>$(RobotStudioBin)\ABB.Robotics.RobotStudio.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ABB.Robotics.RobotStudio.Stations"><HintPath>$(RobotStudioBin)\ABB.Robotics.RobotStudio.Stations.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ABB.Robotics.RobotStudio.Environment"><HintPath>$(RobotStudioBin)\ABB.Robotics.RobotStudio.Environment.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ABB.Robotics.RobotStudio.Stations.Forms"><HintPath>$(RobotStudioBin)\ABB.Robotics.RobotStudio.Stations.Forms.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ABB.Robotics.Math"><HintPath>$(RobotStudioBin)\ABB.Robotics.Math.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <Target Name="CheckRobotStudioSdk" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(RobotStudioBin)\ABB.Robotics.RobotStudio.dll')">

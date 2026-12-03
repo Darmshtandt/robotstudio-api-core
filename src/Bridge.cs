@@ -1,7 +1,11 @@
 using ABB.Robotics.RobotStudio.Stations;
+using ABB.Robotics.RobotStudio.Stations.Forms;
 using ABB.Robotics.RobotStudio;
 using ABB.Robotics.Math;
+using DocumentWindow = ABB.Robotics.RobotStudio.Environment.DocumentWindow;
+using UIEnvironment = ABB.Robotics.RobotStudio.Environment.UIEnvironment;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -109,7 +113,9 @@ public static class Bridge
             { await Reply(context, 409, new { error = "No active station" }); }
             catch (SceneConflictException ex)
             { await Reply(context, 409, new { error = ex.Message }); }
-            catch { await Reply(context, 500, new { error = route.StartsWith("/api/parts/", StringComparison.Ordinal)
+            catch { await Reply(context, 500, new { error = route == "/api/station/create-test"
+                ? "Test station creation failed; inspect actual state and files before retry"
+                : route.StartsWith("/api/parts/", StringComparison.Ordinal)
                 ? "Scene operation failed; inspect actual state before retry" : "Station read failed" }); }
         }
         catch { context.Response.Abort(); }
@@ -134,8 +140,9 @@ public static class Bridge
                 if (File.Exists(path)) throw new IOException("Test station already exists");
                 var testStation = new Station(true);
                 testStation.SaveAs(path);
+                OpenTestStationView(testStation);
                 item.Result.TrySetResult(new { station = testStation.Name, stationFile = path,
-                    simulationState = Simulator.State.ToString(), note = "Empty test station; no virtual controller or motion created" });
+                    simulationState = Simulator.State.ToString(), note = "Empty test station with a graphical view; no virtual controller or motion created" });
                 return;
             }
             var station = Station.ActiveStation;
@@ -165,6 +172,23 @@ public static class Bridge
         }
         catch (Exception ex) { item.Result.TrySetException(ex); }
         finally { busy = false; Interlocked.Decrement(ref pending); }
+    }
+
+    private static void OpenTestStationView(Station station)
+    {
+        var view = new GraphicControl { RootObject = station, Camera = new Camera { LookFrom = new Vector3(3, 3, 3) } };
+        var window = new DocumentWindow("RobotStudioApiCore.TestStation." + station.UniqueId, view, station.Name);
+        EventHandler? stationClosed = null;
+        stationClosed = (_, _) => window.Close();
+        window.Closed += (_, _) => station.Closed -= stationClosed;
+        station.Closed += stationClosed;
+        try { UIEnvironment.Windows.Add(window); }
+        catch
+        {
+            station.Closed -= stationClosed;
+            window.Dispose();
+            throw;
+        }
     }
 
     private static object EditPart(Station station, string route, SceneRequest request)
