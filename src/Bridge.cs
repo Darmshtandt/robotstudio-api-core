@@ -141,6 +141,7 @@ public static class Bridge
                 var testStation = new Station(true);
                 testStation.SaveAs(path);
                 OpenTestStationView(testStation);
+                testStation.Save();
                 item.Result.TrySetResult(new { station = testStation.Name, stationFile = path,
                     simulationState = Simulator.State.ToString(), note = "Empty test station with a graphical view; no virtual controller or motion created" });
                 return;
