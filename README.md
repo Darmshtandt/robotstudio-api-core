@@ -1,6 +1,6 @@
 # RobotStudio API Core
 
-An experimental local HTTP bridge for ABB RobotStudio. It provides station status, a list of graphical objects, creation of an empty test station, and limited edits to API-created box parts. It does not control RAPID, motors, or robot motion. This independent project is not affiliated with or endorsed by ABB.
+An experimental local HTTP bridge for ABB RobotStudio. It provides station status, graphical-object inspection, test-station creation, limited edits to API-created box parts, and experimental robot-library discovery and import. It does not control RAPID, motors, or robot motion. This independent project is not affiliated with or endorsed by ABB.
 
 ## Requirements and status
 
@@ -55,6 +55,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. Returns HTTP 409 with `No active station` if no station is active. An object origin is not necessarily its TCP or geometric centre.
 - `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations` and opens an add-in-owned graphical view. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. The graphical view is a separate add-in window, not a guarantee of the full native project workflow. A timeout or error can occur after station creation or saving; inspect the actual state and files before retrying.
 - `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.
+- `GET /api/library/robots`, `POST /api/robots`, `GET /api/jobs/{jobId}`, `GET /api/robots/{objectId}/joints`: experimental robot import and model joint inspection described below.
 
 For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 
@@ -84,6 +85,22 @@ POST /api/parts/delete
 Move and delete accept only root-level box parts created through this API during the current add-in session. Existing objects, robot mechanisms and parts from earlier sessions are not editable through these endpoints. The in-memory eligibility list is lost on restart; undo, manual changes or a station switch can also make an object ineligible. A successful response contains `stationId`, `objectId`, `operation` and `saved: false`. Invalid input returns 400; absent or changed station, blocked simulator/controller/attachment state and ineligible parts return 409. Authentication and request policy errors retain their existing behavior. A 500, timeout or lost response can mean a partial or completed change: inspect the station and object list before any retry. Requests are serialized on the UI thread, but do not provide idempotency keys or optimistic concurrency for intervening manual changes. Existing clients with strict response schemas should account for the added `stationId` field in status and object-list responses.
 
 For a repeatable live check, create a separate station with `POST /api/station/create-test`, inspect its status and verify the loaded DLL, then run `scripts/test-scene.ps1 -ExpectedStationId '<id from status>' -ExpectedAssemblyPath 'C:\path\to\loaded\RobotStudioApiCoreDevelopment.dll'`. The helper checks the active station ID, its test-station path, the loaded DLL path and simulator state before testing. It creates, moves and deletes one uniquely named box, verifies the world pose and selected rejection cases, and can leave the station dirty. It stops on an uncertain outcome without automatically retrying or cleaning up; inspect the station before any further action. These checks do not replace independent controller and session safety checks.
+
+### Experimental robot import and jobs
+
+`GET /api/library/robots` lists candidates from per-user `%LOCALAPPDATA%\ABB\DistributionPackages2\ABB.RobotStudio.Models.IRB*` packages only, with at most 2000 files. Other RobotStudio package locations and non-IRB models are not discovered. Each returned `model` is an opaque package-and-library identifier; it is not a filesystem path to supply yourself. A listed library is a candidate, not proof it contains a usable robot or matches a RobotWare version. Robot import has not yet been verified in RobotStudio.
+
+`POST /api/robots` accepts an `application/json` body of at most 4096 bytes:
+
+```json
+{"requestId":"<32 lowercase hexadecimal UUID characters>","stationId":"<active station ID>","model":"<exact model from catalog>","translation":[0,0,0],"rotation":[0,0,0]}
+```
+
+Generate a new UUID **before** sending the request and retain both the ID and exact JSON body. On acceptance the endpoint returns HTTP 202 and `jobId`, equal to `requestId`; `GET /api/jobs/{jobId}` returns `queued`, `running`, `done` or `failed`, with `result`, `error` and `outcomeUncertain`. Resubmitting the exact same body and ID while the job remains recorded returns the existing ID; a different body with that ID returns 409. Equivalence is byte-for-byte JSON text, including whitespace and property order. Admission can fail with 503 when the queue or job store is full. Existing request policy and 400/404 validation errors also apply.
+
+Jobs are held **only in memory**; restarting RobotStudio loses them, and a 404 after restart or expiry does not prove that the import did not happen. The store holds up to 64 jobs and removes completed jobs on later submissions after at least one hour; queued and running jobs are not expired. If an SDK call starts and then fails, or the station changes during import, the job is marked failed with `outcomeUncertain: true`: an object may already exist. Inspect the station before taking further action. Do not retry a mutation after an unknown job, lost process, timeout or uncertain outcome. Job polling stays available during import, but other queued station operations wait until it completes.
+
+Import checks the exact active station ID, inactive simulator state, absence of virtual controllers and attachments, and an available UI synchronization context. It then imports a selected library and sets the robot's world pose (metres and Euler ZYX `[x,y,z]` radians). The operation may leave the station dirty and does not save it or create a virtual controller. Existing scene-edit controller restrictions still apply. `GET /api/robots/{objectId}/joints` reports the active station's model joint values and types: rotations are radians and linear axes metres. These are model values, not proof of controller mode, RAPID state or physical position. The API does not yet create controllers, tools, targets, RAPID paths, gripper logic or simulation runs.
 
 ## Contributing
 
