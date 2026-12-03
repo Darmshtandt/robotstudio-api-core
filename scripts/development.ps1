@@ -1,12 +1,13 @@
 param(
     [string]$RobotStudioBin = 'C:\Program Files (x86)\ABB\RobotStudio 2026\Bin',
+    [string]$DotNet = 'dotnet',
+    [string]$PackagesDirectory = (Join-Path $env:LOCALAPPDATA 'ABB\DistributionPackages2'),
+    [string]$DisableAutoloadManifest,
     [switch]$Launch
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$packages = Join-Path $env:LOCALAPPDATA 'ABB\DistributionPackages2'
-$oldManifest = Join-Path $packages 'RobotStudioApiCore-Test-0.1.0\RobotStudio\Add-In-net10.0\RobotStudioApiCore.rsaddin'
-$devRoot = Join-Path $packages 'VitalikMk.RobotStudioApiCore-Dev-0.1.0'
+$devRoot = Join-Path $PackagesDirectory 'VitalikMk.RobotStudioApiCore-Dev-0.1.0'
 $devAddin = Join-Path $devRoot 'RobotStudio\Add-In-net10.0'
 $devDll = Join-Path $devAddin 'RobotStudioApiCoreDevelopment.dll'
 $exe = Join-Path $RobotStudioBin 'RobotStudio.exe'
@@ -14,16 +15,21 @@ $exe = Join-Path $RobotStudioBin 'RobotStudio.exe'
 if (Get-Process -Name RobotStudio -ErrorAction SilentlyContinue) {
     throw 'Close RobotStudio safely before deploying. This script cannot verify all open projects, controller states or temporary objects and will not close it.'
 }
-if (-not (Test-Path -LiteralPath $oldManifest)) { throw 'Expected existing test add-in was not found; inspect the installation first.' }
 if (-not (Test-Path -LiteralPath $exe)) { throw 'RobotStudio executable not found.' }
-[xml]$old = Get-Content -Raw -LiteralPath $oldManifest
-if ($old.RobotStudioAddIn.ApplicationId -ne 'local.robotstudio.api.core') { throw 'Unexpected old add-in identity.' }
+if ($DisableAutoloadManifest) {
+    if (-not (Test-Path -LiteralPath $DisableAutoloadManifest -PathType Leaf)) { throw 'The specified add-in manifest was not found.' }
+    [xml]$old = Get-Content -Raw -LiteralPath $DisableAutoloadManifest
+    if ($old.RobotStudioAddIn.ApplicationId -ne 'local.robotstudio.api.core') { throw 'The specified manifest does not have the expected production ApplicationId.' }
+}
 if (Test-Path -LiteralPath $devRoot) {
     $marker = Join-Path $devRoot '.robotstudio-api-core-development'
     if (-not (Test-Path -LiteralPath $marker)) { throw 'Development directory already exists without the expected marker.' }
 }
+if (Test-Path -LiteralPath (Join-Path $devAddin 'RobotStudioApiCore.dll')) {
+    throw 'An older development DLL exists in the destination. Inspect it and resolve the duplicate manually before deploying.'
+}
 
-& dotnet build (Join-Path $root 'src\RobotStudioApiCore.csproj') --configuration Release "-p:RobotStudioBin=$RobotStudioBin" '-p:AssemblyName=RobotStudioApiCoreDevelopment'
+& $DotNet build (Join-Path $root 'src\RobotStudioApiCore.csproj') --configuration Release "-p:RobotStudioBin=$RobotStudioBin" '-p:AssemblyName=RobotStudioApiCoreDevelopment'
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 $builtDll = Join-Path $root 'src\bin\Release\net10.0-windows\RobotStudioApiCoreDevelopment.dll'
 [xml]$addin = Get-Content -Raw (Join-Path $root 'src\RobotStudioApiCore.rsaddin.template')
@@ -45,11 +51,12 @@ $manifest = '<DistributionPackage><Title>RobotStudio API Core Development</Title
 Copy-Item -LiteralPath $builtDll -Destination $devDll -Force
 $addin.Save((Join-Path $devAddin 'RobotStudioApiCore.rsaddin'))
 if ((Get-FileHash -LiteralPath $builtDll).Hash -ne (Get-FileHash -LiteralPath $devDll).Hash) { throw 'Deployment hash mismatch.' }
-$obsoleteDevDll = Join-Path $devAddin 'RobotStudioApiCore.dll'
-if (Test-Path -LiteralPath $obsoleteDevDll) { Remove-Item -LiteralPath $obsoleteDevDll }
-$old.RobotStudioAddIn.autoLoad = 'false'
-$old.Save($oldManifest)
-Write-Output 'Development add-in deployed; old test package retained with autoload disabled.'
+if ($DisableAutoloadManifest) {
+    $old.RobotStudioAddIn.autoLoad = 'false'
+    $old.Save($DisableAutoloadManifest)
+    Write-Output 'Autoload disabled in the specified add-in manifest.'
+}
+Write-Output "Development add-in deployed to: $devAddin"
 
 if ($Launch) {
     Start-Process -FilePath $exe -WindowStyle Hidden

@@ -25,9 +25,20 @@ The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStu
 
 `src/RobotStudioApiCore.rsaddin.template` is a development manifest. Copy it to an appropriate RobotStudio add-in location with a `.rsaddin` extension, replace its placeholder path with the build output directory, and follow ABB's [add-in instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Running-an-Add-In.html). An experimental `.rspak` was installed and loaded on one RobotStudio 2026.3 installation; installation on another system remains unverified. If another copy of this add-in is already registered, RobotStudio may report duplicate application identifiers; inspect the installed versions and loaded assembly path before testing. Do not replace a DLL loaded by a running RobotStudio process. Preserve the current station, unsaved work, controller state and simulation results before restarting.
 
-To build an experimental `.rspak` locally, run `.\scripts\package.ps1` in PowerShell with .NET 10 on `PATH`. Use `-RobotStudioBin 'C:\path\to\RobotStudio\Bin'` for a non-default installation. The script creates an archive in `dist` and refuses to overwrite an existing archive; it does not install the package. Follow ABB's [package installation instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Installing-an-Add-In.html) in a suitable test environment.
+To build an experimental `.rspak` locally, run `.\scripts\package.ps1` in PowerShell. It creates an archive in `dist` and refuses to overwrite an existing archive; it does not install the package. Follow ABB's [package installation instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Installing-an-Add-In.html) in a suitable test environment.
 
-For this developer's existing test installation, the experimental `scripts/development.ps1` builds and deploys a separate autoloading development add-in, and disables autoload in the original `RobotStudioApiCore-Test-0.1.0` package. This local helper requires that exact pre-existing package and refuses to operate while RobotStudio is running; close it safely after protecting projects, controller state and simulation results. `-Launch` attempts to start RobotStudio and verify the loaded assembly path; startup and automatic verification are not yet reliable. It does not test `.rspak` installation and is not a general installer.
+### Local script configuration
+
+Both scripts accept `-RobotStudioBin` (the installed RobotStudio `Bin` directory, default `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`) and `-DotNet` (a .NET 10 SDK executable, default `dotnet` on `PATH`). Supply paths for your own machine; these examples are placeholders:
+
+```powershell
+.\scripts\package.ps1 -RobotStudioBin 'C:\path\to\RobotStudio\Bin' -DotNet 'C:\path\to\dotnet.exe' -Version '0.1.0'
+.\scripts\development.ps1 -RobotStudioBin 'C:\path\to\RobotStudio\Bin' -DotNet 'C:\path\to\dotnet.exe'
+```
+
+`scripts/development.ps1` is an experimental local helper, not a general installer. It builds and deploys an autoloading development add-in under `%LOCALAPPDATA%\ABB\DistributionPackages2\VitalikMk.RobotStudioApiCore-Dev-0.1.0`; `-PackagesDirectory` overrides the parent directory if your installation uses a different location. Existing destination directories must contain the helper's marker file. The script refuses to run while RobotStudio is running and never closes it: first preserve open projects, stations, controller data, simulations and temporary objects. It does not test package installation.
+
+Inspect installed copies and listeners before deployment: multiple copies can conflict on port 8766. The helper does not change other add-ins by default. To disable autoload in a specific existing production Core manifest, explicitly pass `-DisableAutoloadManifest 'C:\path\to\RobotStudioApiCore.rsaddin'`; the script checks its ApplicationId and changes that file in place. Record its prior setting if you need to restore it. Review other copies separately. `-Launch` starts RobotStudio after deployment and attempts to verify the loaded assembly path; startup and automatic verification are not yet reliable. It does not close or restart an already running instance. If verification fails, inspect the actual state before retrying.
 
 ## API and security
 

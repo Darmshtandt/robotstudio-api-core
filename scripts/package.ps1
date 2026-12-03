@@ -1,6 +1,7 @@
 param(
     [string]$Version = '0.1.0',
-    [string]$RobotStudioBin = 'C:\Program Files (x86)\ABB\RobotStudio 2026\Bin'
+    [string]$RobotStudioBin = 'C:\Program Files (x86)\ABB\RobotStudio 2026\Bin',
+    [string]$DotNet = 'dotnet'
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must be numeric, for example 0.1.0.' }
@@ -11,7 +12,7 @@ $output = Join-Path $outputDirectory "$packageName.rspak"
 if (Test-Path -LiteralPath $output) { throw "Package already exists: $output" }
 $staging = Join-Path ([IO.Path]::GetTempPath()) ('robotstudio-api-package-' + [guid]::NewGuid().ToString('N'))
 try {
-    & dotnet build (Join-Path $root 'src\RobotStudioApiCore.csproj') --configuration Release "-p:RobotStudioBin=$RobotStudioBin"
+    & $DotNet build (Join-Path $root 'src\RobotStudioApiCore.csproj') --configuration Release "-p:RobotStudioBin=$RobotStudioBin"
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     $packageRoot = Join-Path $staging $packageName
     $addinDir = Join-Path $packageRoot 'RobotStudio\Add-In-net10.0'
