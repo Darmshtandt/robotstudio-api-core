@@ -42,6 +42,10 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 
 Do not close an active station, stop a simulation or run robot motion merely to test this API. Use a separately agreed test scenario and preserve unsaved data and transient objects.
 
+## Contributing
+
+Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline request-policy tests and does not validate the add-in or RobotStudio integration.
+
 ## License
 
 The code in this repository is available under the [MIT License](LICENSE). ABB software, SDK and trademarks remain subject to ABB's terms.
