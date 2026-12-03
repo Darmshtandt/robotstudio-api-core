@@ -19,7 +19,7 @@ dotnet build .\src\RobotStudioApiCore.csproj
 dotnet run --project .\tests\RobotStudioApiCore.Tests.csproj
 ```
 
-The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`. For another installation, pass `-p:RobotStudioBin="C:\path\to\RobotStudio\Bin"` to `dotnet build`. The offline tests cover request policy only; they do not exercise RobotStudio or HTTP.
+The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStudio 2026\Bin`; it may differ on your machine. Locate the installed `Bin` directory containing `ABB.Robotics.RobotStudio.dll` and, for another installation, pass `-p:RobotStudioBin="X:\path\to\RobotStudio\Bin"` to `dotnet build`. The offline tests cover request policy only; they do not exercise RobotStudio or HTTP.
 
 ## Loading the add-in
 
@@ -52,8 +52,14 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 ```
 
 - `GET /api/status`: active station name and file path, dirty flag, simulation state, loaded assembly path and UTC timestamp. Station fields may be null.
-- `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. An object origin is not necessarily its TCP or geometric centre.
-- `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations`. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. A timeout or error can occur after partial execution; inspect the actual state and files before retrying.
+- `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. Returns HTTP 409 with `No active station` if no station is active. An object origin is not necessarily its TCP or geometric centre.
+- `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations`. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. A tester reported that the resulting active station was not visible as a RobotStudio document and Save/Close were unavailable; the cause and a supported UI-opening method are not yet verified. A timeout or error can occur after partial execution; inspect the actual state and files before retrying.
+
+For `POST`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
+
+```powershell
+Invoke-RestMethod 'http://127.0.0.1:8766/api/station/create-test' -Method Post -Headers @{ 'X-RobotStudio-Token' = $token } -Body ''
+```
 
 Do not close an active station, stop a simulation or run robot motion merely to test this API. Use a separately agreed test scenario and preserve unsaved data and transient objects.
 

@@ -11,6 +11,7 @@ namespace RobotStudioApiCore;
 // ABB SDK operations execute on RobotStudio's UI thread, not on listener threads.
 public static class Bridge
 {
+    private sealed class NoActiveStationException : Exception { }
     private const string Prefix = "http://127.0.0.1:8766/";
     private const int QueueLimit = 20;
     private static readonly ConcurrentQueue<(string Route, TaskCompletionSource<object> Result)> Queue = new();
@@ -86,6 +87,8 @@ public static class Bridge
             }
             catch (InvalidOperationException) when (route == "/api/station/create-test")
             { await Reply(context, 409, new { error = "Test station requires no open projects and an inactive simulator" }); }
+            catch (NoActiveStationException)
+            { await Reply(context, 409, new { error = "No active station" }); }
             catch { await Reply(context, 500, new { error = "Station read failed" }); }
         }
         catch { context.Response.Abort(); }
@@ -121,7 +124,7 @@ public static class Bridge
                     assemblyPath = typeof(Bridge).Assembly.Location, timestampUtc = DateTimeOffset.UtcNow });
             else
             {
-                if (station == null) throw new InvalidOperationException("No active station");
+                if (station == null) throw new NoActiveStationException();
                 var objects = station.GetAllObjects().OfType<GraphicComponent>().Select(o =>
                 {
                     var m = o.Transform.GlobalMatrix;
