@@ -27,6 +27,8 @@ The default RobotStudio binary directory is `C:\Program Files (x86)\ABB\RobotStu
 
 To build an experimental `.rspak` locally, run `.\scripts\package.ps1` in PowerShell with .NET 10 on `PATH`. Use `-RobotStudioBin 'C:\path\to\RobotStudio\Bin'` for a non-default installation. The script creates an archive in `dist` and refuses to overwrite an existing archive. It does not install or validate the package in RobotStudio. Follow ABB's [package installation instructions](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Add-Ins/Installing-an-Add-In.html) only in a suitable test environment.
 
+For this developer's existing test installation, the experimental `scripts/development.ps1` builds and deploys a separate autoloading development add-in, and disables autoload in the original `RobotStudioApiCore-Test-0.1.0` package. This local helper requires that exact pre-existing package and refuses to operate while RobotStudio is running; close it safely after protecting projects, controller state and simulation results. `-Launch` attempts to start RobotStudio and verify the loaded assembly path; startup and automatic verification are not yet reliable. It does not test `.rspak` installation and is not a general installer.
+
 ## API and security
 
 When loaded, the bridge listens on `http://127.0.0.1:8766/`. It creates a fresh token in `%LOCALAPPDATA%\RobotStudioApiCore\token.txt` at startup. Supply the token in the `X-RobotStudio-Token` request header. Requests with an `Origin` header or a Host other than `127.0.0.1:8766` are rejected. Do not expose the listener to a network, publish the token, or print it in logs. Other local processes able to read the token file can access the API; this is not a security boundary against them.
