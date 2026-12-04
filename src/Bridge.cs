@@ -222,6 +222,9 @@ public static class Bridge
                 item.Result.TrySetResult(new { station = station?.Name, stationId = station?.UniqueId.ToString(), stationFile = station?.FileInfo?.FullName,
                     stationDirty = station?.IsDirty, simulationState = Simulator.State.ToString(),
                     assemblyPath = typeof(Bridge).Assembly.Location, timestampUtc = DateTimeOffset.UtcNow });
+            else if (item.Route == "/api/simulation")
+                item.Result.TrySetResult(new { stationId = station?.UniqueId.ToString(), state = Simulator.State.ToString(),
+                    timeMilliseconds = Simulator.CurrentTime, timestampUtc = DateTimeOffset.UtcNow });
             else if (RequestPolicy.IsJointsRoute(item.Route))
             {
                 if (station == null) throw new NoActiveStationException();

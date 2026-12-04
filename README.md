@@ -52,6 +52,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 ```
 
 - `GET /api/status`: active station name and file path, dirty flag, simulation state, loaded assembly path and UTC timestamp. Station fields may be null.
+- `GET /api/simulation`: simulator `state`, current virtual `timeMilliseconds`, active `stationId` (null when no station is active), and `timestampUtc`. The time is the ABB simulator's current time, not wall-clock elapsed time. This read does not report RAPID execution or controller state and does not start or stop simulation.
 - `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. Returns HTTP 409 with `No active station` if no station is active. An object origin is not necessarily its TCP or geometric centre.
 - `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations` and opens an add-in-owned graphical view. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. The graphical view is a separate add-in window, not a guarantee of the full native project workflow. A timeout or error can occur after station creation or saving; inspect the actual state and files before retrying.
 - `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.

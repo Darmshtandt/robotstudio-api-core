@@ -5,6 +5,10 @@ var cases = new (string Method, string Route, string Host, string? Origin, strin
 {
     ("GET", "/api/status", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/objects", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/simulation", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/simulation", "127.0.0.1:8766", null, "wrong", 401),
+    ("POST", "/api/simulation", "127.0.0.1:8766", null, token, 405),
+    ("POST", "/api/simulation/start", "127.0.0.1:8766", null, token, 404),
     ("POST", "/api/station/create-test", "127.0.0.1:8766", null, token, 200),
     ("POST", "/api/parts/box", "127.0.0.1:8766", null, token, 200),
     ("POST", "/api/parts/move", "127.0.0.1:8766", null, token, 200),
