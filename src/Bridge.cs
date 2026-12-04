@@ -89,6 +89,18 @@ public static class Bridge
                 catch { await Reply(context, 500, new { error = "Robot catalog unavailable" }); }
                 return;
             }
+            if (route == "/api/library/robotware")
+            {
+                try
+                {
+                    var packages = RobotWareCatalog.Find(PackageRoot)
+                        .Select(x => new { package = x.Package, packageVersion = x.PackageVersion }).ToArray();
+                    await Reply(context, 200, new { packages, scope = "per-user ABB distribution packages" });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                { await Reply(context, 500, new { error = "RobotWare catalog unavailable" }); }
+                return;
+            }
             if (route == "/api/robots")
             {
                 if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
@@ -215,7 +227,8 @@ public static class Bridge
             catch { await Reply(context, 500, new { error = route == "/api/station/create-test"
                 ? "Test station creation failed; inspect actual state and files before retry"
                 : route.StartsWith("/api/parts/", StringComparison.Ordinal)
-                ? "Scene operation failed; inspect actual state before retry" : "Station read failed" }); }
+                ? "Scene operation failed; inspect actual state before retry"
+                : route == "/api/controllers" ? "Virtual controller inventory failed" : "Station read failed" }); }
         }
         catch { context.Response.Abort(); }
     }
@@ -286,6 +299,23 @@ public static class Bridge
             else if (item.Route == "/api/simulation")
                 item.Result.TrySetResult(new { stationId = station?.UniqueId.ToString(), state = Simulator.State.ToString(),
                     timeMilliseconds = Simulator.CurrentTime, timestampUtc = DateTimeOffset.UtcNow });
+            else if (item.Route == "/api/controllers")
+            {
+                if (station == null) throw new NoActiveStationException();
+                var controllers = station.VirtualControllers.Select(controller => new
+                {
+                    controllerId = controller.UniqueId.ToString(),
+                    name = controller.Name,
+                    systemState = controller.SystemState.ToString(),
+                    mappingState = controller.MappingState.ToString(),
+                    mechanicalUnits = controller.MechanicalUnits.Select(unit => new
+                    {
+                        name = unit.Name,
+                        objectId = unit.Mechanism?.UniqueId.ToString()
+                    }).ToArray()
+                }).ToArray();
+                item.Result.TrySetResult(new { stationId = station.UniqueId.ToString(), controllers });
+            }
             else if (RequestPolicy.IsJointsRoute(item.Route))
             {
                 if (station == null) throw new NoActiveStationException();

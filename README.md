@@ -58,6 +58,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations` and opens an add-in-owned graphical view. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. The graphical view is a separate add-in window, not a guarantee of the full native project workflow. A timeout or error can occur after station creation or saving; inspect the actual state and files before retrying.
 - `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.
 - `GET /api/library/robots`, `POST /api/robots`, `GET /api/jobs/{jobId}`, `GET /api/robots/{objectId}/joints`: experimental robot import and model joint inspection described below.
+- `GET /api/library/robotware`, `GET /api/controllers`: RobotWare package discovery and station virtual controller inspection.
 
 For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 
@@ -76,6 +77,12 @@ At execution, the exact active station must still match. Start requires simulato
 Start may load the simulation configuration's saved initial state, start RAPID or trigger simulated motion and other station logic; stop may alter or remove transient data. They are intended only for an explicitly authorized scenario. These operations share the UI queue with station work; a long or stuck operation can delay them and `/api/simulation`, and job state is volatile. **The API stop is not an emergency stop or a guaranteed stop mechanism.** Establish an independent stop and recovery plan.
 
 On RobotStudio 2026.3 (build 26.3.11844.1), the tester verified simulation state reads, rejection of a wrong station ID and of a stop request while idle, and job ID reuse. On an empty station, the start job completed with `Running` in its result. The next state read returned `Stopped` because the empty simulation ended before a stop request could be sent. Stopping an active simulation through the API remains unverified.
+
+### RobotWare and virtual controller inspection
+
+`GET /api/library/robotware` lists RobotWare distribution package candidates in the current user's default ABB package directory. The response includes `package` and `packageVersion`, derived from the directory name (for example `ABB.RobotWare-6.16.3007` and `6.16.3007`), sorted by numeric version descending. Missing or unsupported package locations can yield an empty array. A listed package does not establish compatibility with a given mechanism or the version a controller is running.
+
+After creating a controller in RobotStudio, call `GET /api/controllers`. Match its `stationId` to the intended station. Compare each controller's `mappingState` and the `mechanicalUnits[].objectId` values with the imported robot's ID from `GET /api/objects`. An unlinked unit has a null `objectId`. `controllerId` identifies the controller object in the station and `systemState` reports its SDK state. An active station with no virtual controllers returns an empty array. With no active station the route returns 409. This inventory reads only virtual controllers in the active station and does not report RAPID execution or motor state. Automated creation from layout is not yet available.
 
 ### Experimental scene edits
 

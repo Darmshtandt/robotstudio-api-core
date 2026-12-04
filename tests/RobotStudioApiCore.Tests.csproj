@@ -10,5 +10,6 @@
   <ItemGroup><Compile Include="..\src\RobotImportRequest.cs" Link="RobotImportRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\SimulationRequest.cs" Link="SimulationRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\RobotCatalog.cs" Link="RobotCatalog.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\RobotWareCatalog.cs" Link="RobotWareCatalog.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\JobStore.cs" Link="JobStore.cs" /></ItemGroup>
 </Project>

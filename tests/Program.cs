@@ -5,6 +5,10 @@ var cases = new (string Method, string Route, string Host, string? Origin, strin
 {
     ("GET", "/api/status", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/objects", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/controllers", "127.0.0.1:8766", null, token, 200),
+    ("POST", "/api/controllers", "127.0.0.1:8766", null, token, 405),
+    ("GET", "/api/library/robotware", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/library/robotware", "127.0.0.1:8766", null, null, 401),
     ("GET", "/api/simulation", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/simulation", "127.0.0.1:8766", null, "wrong", 401),
     ("POST", "/api/simulation", "127.0.0.1:8766", null, token, 405),
@@ -125,6 +129,18 @@ try
     if (models.Length != 1 || models[0].Model != "ABB.RobotStudio.Models.IRB120-1.1/IRB120_3_58_G_01.rslib")
         throw new Exception("Robot catalog scope or model identity failed");
     Console.WriteLine("Passed robot catalog scope case.");
+
+    foreach (var package in new[] { "ABB.RobotWare-6.9.0", "ABB.RobotWare-6.16.3007", "ABB.RobotWare-unknown", "Other.RobotWare-8.0.0" })
+    {
+        var directory = Path.Combine(catalogRoot, package);
+        Directory.CreateDirectory(Path.Combine(directory, "RobotPackages"));
+        File.WriteAllText(Path.Combine(directory, "manifest.xml"), "<DistributionPackage />");
+    }
+    Directory.CreateDirectory(Path.Combine(catalogRoot, "ABB.RobotWare-8.2.1"));
+    var versions = RobotWareCatalog.Find(catalogRoot).Select(x => x.PackageVersion);
+    if (!versions.SequenceEqual(new[] { "6.16.3007", "6.9.0" }))
+        throw new Exception("RobotWare catalog scope or numeric version ordering failed");
+    Console.WriteLine("Passed RobotWare catalog scope and version ordering case.");
 }
 finally
 {
