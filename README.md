@@ -53,6 +53,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 
 - `GET /api/status`: active station name and file path, dirty flag, simulation state, loaded assembly path and UTC timestamp. Station fields may be null.
 - `GET /api/simulation`: simulator `state`, current virtual `timeMilliseconds`, active `stationId` (null when no station is active), and `timestampUtc`. The time is the ABB simulator's current time, not wall-clock elapsed time. This read does not report RAPID execution or controller state and does not start or stop simulation.
+- `POST /api/simulation/start`, `POST /api/simulation/stop`: experimental asynchronous simulation operations described below.
 - `GET /api/objects`: graphical objects in the active station, including global translations in metres and Euler ZYX angles in radians. Returns HTTP 409 with `No active station` if no station is active. An object origin is not necessarily its TCP or geometric centre.
 - `POST /api/station/create-test`: creates and saves a new empty station under `%LOCALAPPDATA%\RobotStudioApiCore\TestStations` and opens an add-in-owned graphical view. It requires no open projects and a simulator state of `Init`, `Ready` or `Stopped`. It does not copy a station or create a controller or motion. The graphical view is a separate add-in window, not a guarantee of the full native project workflow. A timeout or error can occur after station creation or saving; inspect the actual state and files before retrying.
 - `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.
@@ -65,6 +66,14 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/station/create-test' -Method Post -
 ```
 
 Do not close an active station, stop a simulation or run robot motion merely to test this API. Use a separately agreed test scenario and preserve unsaved data and transient objects.
+
+### Experimental simulation operations
+
+`POST /api/simulation/start` and `POST /api/simulation/stop` accept `application/json`, for example `{"requestId":"00112233445566778899aabbccddeeff","stationId":"<exact stationId from status>"}`. Supply a new lowercase 32-hex UUID per operation. An accepted request returns HTTP 202 and `jobId` equal to `requestId`; poll `GET /api/jobs/{jobId}`. The request ID is shared with robot-import jobs: the same ID and byte-identical body on the same simulation route returns the existing job, while a different route or body returns 409. Job retention, process-restart loss and uncertain results have the same limits described below for robot import.
+
+At execution, the exact active station must still match. Start requires simulator state `Ready` or `Stopped`; stop requires `Running` or `Paused`. A failed precondition is reported in the job. A successful job means the ABB SDK call returned; its result includes a state and time snapshot, which may have changed again by the time it is read. An SDK error after invocation or a station switch is reported as an uncertain outcome. Inspect actual station and simulator state before taking further action; do not blindly retry. `GET /api/simulation` reports the simulator, not RAPID or physical controller state.
+
+Start may load the simulation configuration's saved initial state, start RAPID or trigger simulated motion and other station logic; stop may alter or remove transient data. They are intended only for an explicitly authorized scenario. These operations share the UI queue with station work; a long or stuck operation can delay them and `/api/simulation`, and job state is volatile. **The API stop is not an emergency stop or a guaranteed stop mechanism.** Establish an independent stop and recovery plan. These endpoints have not yet been tested in a live RobotStudio simulation.
 
 ### Experimental scene edits
 
@@ -101,7 +110,7 @@ Generate a new UUID **before** sending the request and retain both the ID and ex
 
 Jobs are held **only in memory**; restarting RobotStudio loses them, and a 404 after restart or expiry does not prove that the import did not happen. The store holds up to 64 jobs and removes completed jobs on later submissions after at least one hour; queued and running jobs are not expired. If an SDK call starts and then fails, or the station changes during import, the job is marked failed with `outcomeUncertain: true`: an object may already exist. Inspect the station before taking further action. Do not retry a mutation after an unknown job, lost process, timeout or uncertain outcome. Job polling stays available during import, but other queued station operations wait until it completes.
 
-Import checks the exact active station ID, inactive simulator state, absence of virtual controllers and attachments, and an available UI synchronization context. It then imports a selected library and sets the robot's world pose (metres and Euler ZYX `[x,y,z]` radians). The operation may leave the station dirty and does not save it or create a virtual controller. Existing scene-edit controller restrictions still apply. `GET /api/robots/{objectId}/joints` reports the active station's model joint values and types: rotations are radians and linear axes metres. These are model values, not proof of controller mode, RAPID state or physical position. The API does not yet create controllers, tools, targets, RAPID paths, gripper logic or simulation runs.
+Import checks the exact active station ID, inactive simulator state, absence of virtual controllers and attachments, and an available UI synchronization context. It then imports a selected library and sets the robot's world pose (metres and Euler ZYX `[x,y,z]` radians). The operation may leave the station dirty and does not save it or create a virtual controller. Existing scene-edit controller restrictions still apply. `GET /api/robots/{objectId}/joints` reports the active station's model joint values and types: rotations are radians and linear axes metres. These are model values, not proof of controller mode, RAPID state or physical position. The API does not yet create controllers, tools, targets, RAPID paths or gripper logic.
 
 ## Contributing
 

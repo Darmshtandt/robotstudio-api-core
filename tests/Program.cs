@@ -8,7 +8,10 @@ var cases = new (string Method, string Route, string Host, string? Origin, strin
     ("GET", "/api/simulation", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/simulation", "127.0.0.1:8766", null, "wrong", 401),
     ("POST", "/api/simulation", "127.0.0.1:8766", null, token, 405),
-    ("POST", "/api/simulation/start", "127.0.0.1:8766", null, token, 404),
+    ("POST", "/api/simulation/start", "127.0.0.1:8766", null, token, 200),
+    ("POST", "/api/simulation/stop", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/simulation/stop", "127.0.0.1:8766", null, token, 405),
+    ("POST", "/api/simulation/start", "127.0.0.1:8766", null, "wrong", 401),
     ("POST", "/api/station/create-test", "127.0.0.1:8766", null, token, 200),
     ("POST", "/api/parts/box", "127.0.0.1:8766", null, token, 200),
     ("POST", "/api/parts/move", "127.0.0.1:8766", null, token, 200),
@@ -36,6 +39,32 @@ foreach (var c in cases)
     if (actual != c.Expected) throw new Exception($"Expected {c.Expected}, got {actual}");
 }
 Console.WriteLine($"Passed {cases.Length} offline request-policy cases.");
+
+var simulationJson = "{\"requestId\":\"00112233445566778899aabbccddeeff\",\"stationId\":\"station\"}";
+if (SimulationRequest.Parse(simulationJson).StationId != "station") throw new Exception("Simulation request parsing failed");
+foreach (var invalid in new[] { "{}", simulationJson.Replace("00112233445566778899aabbccddeeff", "00112233445566778899AABBCCDDEEFF"),
+    simulationJson.Replace("\"stationId\":\"station\"", "\"stationId\":\"station\",\"stationId\":\"other\""),
+    simulationJson.Replace("\"stationId\":\"station\"", "\"stationId\":null"),
+    simulationJson.Replace("\"stationId\":\"station\"", "\"stationId\":\"station\",\"other\":1") })
+{
+    try { SimulationRequest.Parse(invalid); throw new Exception("Invalid simulation request accepted"); }
+    catch (FormatException) { }
+}
+foreach (var state in new[] { "Init", "Ready", "Stopped", "Running", "Paused", "Shutdown", "unknown" })
+{
+    if (SimulationRequest.IsAllowed("/api/simulation/start", state) != (state is "Ready" or "Stopped") ||
+        SimulationRequest.IsAllowed("/api/simulation/stop", state) != (state is "Running" or "Paused"))
+        throw new Exception("Simulation state guard failed");
+}
+if (SimulationRequest.IsAllowed("/api/simulation/other", "Ready")) throw new Exception("Unknown simulation operation accepted");
+var simulationJobs = new JobStore(2, TimeSpan.FromHours(1));
+var simFingerprint = SimulationRequest.Fingerprint("/api/simulation/start", simulationJson);
+if (simulationJobs.Admit("id", simFingerprint, DateTimeOffset.UtcNow) != JobAdmission.Created ||
+    simulationJobs.Admit("id", simFingerprint, DateTimeOffset.UtcNow) != JobAdmission.Existing ||
+    simulationJobs.Admit("id", SimulationRequest.Fingerprint("/api/simulation/stop", simulationJson), DateTimeOffset.UtcNow) != JobAdmission.Conflict ||
+    simulationJobs.Admit("id", SimulationRequest.Fingerprint("/api/simulation/start", simulationJson + " "), DateTimeOffset.UtcNow) != JobAdmission.Conflict)
+    throw new Exception("Simulation operation deduplication failed");
+Console.WriteLine("Passed simulation request and state guard cases.");
 
 var validBox = "{\"stationId\":\"s\",\"name\":\"box\",\"size\":[1,2,3],\"translation\":[0,0,0],\"rotation\":[0,0,0]}";
 var box = SceneRequestParser.Parse("/api/parts/box", validBox);

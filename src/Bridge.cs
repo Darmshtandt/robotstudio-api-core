@@ -20,7 +20,7 @@ public static class Bridge
     private sealed class SceneConflictException(string message) : Exception(message) { }
     private const string Prefix = "http://127.0.0.1:8766/";
     private const int QueueLimit = 20;
-    private static readonly ConcurrentQueue<(string Route, SceneRequest? Scene, TaskCompletionSource<object>? Result, RobotImportRequest? Robot, string? Library)> Queue = new();
+    private static readonly ConcurrentQueue<(string Route, SceneRequest? Scene, TaskCompletionSource<object>? Result, RobotImportRequest? Robot, string? Library, SimulationRequest? Simulation)> Queue = new();
     private static readonly JobStore Jobs = new(64, TimeSpan.FromHours(1));
     private static readonly string PackageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABB", "DistributionPackages2");
     private static readonly Dictionary<string, (Station Station, Part Part)> ManagedParts = new();
@@ -129,8 +129,48 @@ public static class Bridge
                     else await Reply(context, admission == JobAdmission.Conflict ? 409 : 503, new { error = admission == JobAdmission.Conflict ? "Request ID reused with different body" : "Job capacity full" });
                     return;
                 }
-                Queue.Enqueue((route, null, null, import, model.LibraryFile));
+                Queue.Enqueue((route, null, null, import, model.LibraryFile, null));
                 await Reply(context, 202, new { jobId = import.RequestId });
+                return;
+            }
+            if (route is "/api/simulation/start" or "/api/simulation/stop")
+            {
+                if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
+                    !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
+                { await Reply(context, 400, new { error = "Expected application/json body of 1 to 4096 bytes" }); return; }
+                SimulationRequest simulation;
+                string json;
+                try
+                {
+                    using var reader = new StreamReader(request.InputStream, Encoding.UTF8, false);
+                    json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    simulation = SimulationRequest.Parse(json);
+                }
+                catch (Exception ex) when (ex is JsonException or FormatException or TimeoutException)
+                { await Reply(context, 400, new { error = "Invalid simulation request" }); return; }
+                string fingerprint = SimulationRequest.Fingerprint(route, json);
+                var existing = Jobs.Existing(simulation.RequestId, fingerprint);
+                if (existing != null)
+                {
+                    if (existing == JobAdmission.Existing) await Reply(context, 202, new { jobId = simulation.RequestId });
+                    else await Reply(context, 409, new { error = "Request ID reused with different operation or body" });
+                    return;
+                }
+                if (Interlocked.Increment(ref pending) > QueueLimit)
+                {
+                    Interlocked.Decrement(ref pending);
+                    await Reply(context, 503, new { error = "Queue full" }); return;
+                }
+                var admission = Jobs.Admit(simulation.RequestId, fingerprint, DateTimeOffset.UtcNow);
+                if (admission != JobAdmission.Created)
+                {
+                    Interlocked.Decrement(ref pending);
+                    if (admission == JobAdmission.Existing) await Reply(context, 202, new { jobId = simulation.RequestId });
+                    else await Reply(context, admission == JobAdmission.Conflict ? 409 : 503, new { error = admission == JobAdmission.Conflict ? "Request ID reused with different operation or body" : "Job capacity full" });
+                    return;
+                }
+                Queue.Enqueue((route, null, null, null, null, simulation));
+                await Reply(context, 202, new { jobId = simulation.RequestId });
                 return;
             }
             SceneRequest? scene = null;
@@ -155,7 +195,7 @@ public static class Bridge
                 return;
             }
             var result = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Queue.Enqueue((route, scene, result, null, null));
+            Queue.Enqueue((route, scene, result, null, null, null));
             try
             {
                 var response = await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -186,6 +226,27 @@ public static class Bridge
         busy = true;
         try
         {
+            if (item.Simulation != null)
+            {
+                bool invoked = false;
+                Jobs.Start(item.Simulation.RequestId);
+                try
+                {
+                    var simulationStation = Station.ActiveStation;
+                    if (simulationStation == null || simulationStation.UniqueId.ToString() != item.Simulation.StationId ||
+                        SynchronizationContext.Current == null || !SimulationRequest.IsAllowed(item.Route, Simulator.State.ToString()))
+                        throw new InvalidOperationException("Simulation preconditions failed");
+                    invoked = true;
+                    if (item.Route == "/api/simulation/start") await Simulator.StartAsync();
+                    else await Simulator.StopAsync();
+                    if (!ReferenceEquals(Station.ActiveStation, simulationStation))
+                        throw new InvalidOperationException("Active station changed during simulation operation");
+                    Jobs.Finish(item.Simulation.RequestId, new { stationId = item.Simulation.StationId,
+                        operation = item.Route, state = Simulator.State.ToString(), timeMilliseconds = Simulator.CurrentTime }, null, false, DateTimeOffset.UtcNow);
+                }
+                catch { Jobs.Finish(item.Simulation.RequestId, null, invoked ? "Simulation operation may have taken effect; inspect actual state" : "Simulation preconditions failed; inspect station and state", invoked, DateTimeOffset.UtcNow); }
+                return;
+            }
             if (item.Robot != null)
             {
                 bool started = false;

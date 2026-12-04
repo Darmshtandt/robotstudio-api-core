@@ -8,6 +8,7 @@
   <ItemGroup><Compile Include="..\src\RequestPolicy.cs" Link="RequestPolicy.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\SceneRequest.cs" Link="SceneRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\RobotImportRequest.cs" Link="RobotImportRequest.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\SimulationRequest.cs" Link="SimulationRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\RobotCatalog.cs" Link="RobotCatalog.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\JobStore.cs" Link="JobStore.cs" /></ItemGroup>
 </Project>
