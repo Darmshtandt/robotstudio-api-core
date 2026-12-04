@@ -85,6 +85,8 @@ On RobotStudio 2026.3 (build 26.3.11844.1), the tester verified simulation state
 
 After creating a controller in RobotStudio, call `GET /api/controllers`. Match its `stationId` to the intended station. Compare each controller's `mappingState` and the `mechanicalUnits[].objectId` values with the imported robot's ID from `GET /api/objects`. An unlinked unit has a null `objectId`. `controllerId` identifies the controller object in the station and `systemState` reports its SDK state. An active station with no virtual controllers returns an empty array. With no active station the route returns 409. This inventory reads only virtual controllers in the active station and does not report RAPID execution or motor state. Automated creation from layout is not yet available.
 
+On RobotStudio 2026.3, the tester found RobotWare packages `8.2.1` and `6.16.3007` and confirmed that a virtual controller created with From Layout mapped to the imported IRB 120. The setup used RobotWare package `6.16.3007`, shown as `6.16.03.00` in the wizard. While provisioning that controller, RobotStudio logged `Program started`, `Program stopped` and `Motors ON`. Include controller provisioning when agreeing on a test scenario.
+
 ### Experimental station targets
 
 After creating a virtual controller in RobotStudio, use `GET /api/controllers` and `GET /api/objects` to identify its mapped robot. Create a target using `POST /api/targets` with `Content-Type: application/json` and this shape:
@@ -95,7 +97,9 @@ After creating a virtual controller in RobotStudio, use `GET /api/controllers` a
 
 `translation` uses world metres. `rotation` uses world Euler ZYX angles as `[x,y,z]` in radians. The optional `workobject` defaults to `wobj0` and must resolve to one existing fixed workobject in the robot task. The caller must specify the active station and a robot mapped to exactly one virtual controller motion task. With an inactive simulator, the API creates the target as one undo step and returns HTTP 200 with `target` and `saved: false`. An invalid body returns 400. A station mismatch, an unavailable or ambiguous mapping/workobject, or a duplicate or unavailable RAPID name returns 409. On timeout, check the target list before retrying.
 
-`GET /api/targets` returns the active station ID, units and a `targets` array for its virtual controller motion tasks. Each target includes `targetId`, `name`, `taskId`, `robotId` (null if unmapped), `workobject`, world pose and `configurationStatus`. No active station returns 409. New targets have configuration status `Undefined`. Creation updates only the station model. It neither calculates reachability nor writes or executes RAPID. Verify the configuration, TCP and clearances before using a target in a path.
+`GET /api/targets` returns the active station ID, units and a `targets` array for its virtual controller motion tasks. Each target includes `targetId`, `Name`, `taskId`, `robotId` (null if unmapped), `workobject`, world pose and `configurationStatus`. No active station returns 409. New targets have configuration status `Undefined`. Creation updates only the station model. It neither calculates reachability nor writes or executes RAPID. Verify the configuration, TCP and clearances before using a target in a path.
+
+On RobotStudio 2026.3, the tester verified target creation, world position, 409 responses for duplicate names and unknown robots or workobjects, and Undo through the native command. The API confirmed that Undo removed the target and preserved the robot mapping. Display in the station browser remains unverified. For the visual check use [ABB's Paths and Targets browser](https://developercenter.robotstudio.com/api/robotstudio/articles/How-To/Targets-and-Paths/g_CreateTarget.html) and expand the matching motion task, then **Workobjects & Targets → wobj0 → wobj0_of**, before invoking Undo.
 
 ### Experimental scene edits
 
