@@ -6,6 +6,10 @@ var cases = new (string Method, string Route, string Host, string? Origin, strin
     ("GET", "/api/status", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/objects", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/controllers", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/targets", "127.0.0.1:8766", null, token, 200),
+    ("POST", "/api/targets", "127.0.0.1:8766", null, token, 200),
+    ("DELETE", "/api/targets", "127.0.0.1:8766", null, token, 405),
+    ("POST", "/api/targets", "127.0.0.1:8766", null, null, 401),
     ("POST", "/api/controllers", "127.0.0.1:8766", null, token, 405),
     ("GET", "/api/library/robotware", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/library/robotware", "127.0.0.1:8766", null, null, 401),
@@ -87,6 +91,21 @@ foreach (var invalid in new[] {
     catch (FormatException) { }
 }
 Console.WriteLine("Passed scene request validation cases.");
+
+const string targetJson = """{"stationId":"s","robotId":"{00112233-4455-6677-8899-aabbccddeeff}","name":"AboveA","translation":[0.35,0,0.3],"rotation":[0,0,0]}""";
+var target = SceneRequestParser.Parse("/api/targets", targetJson);
+if (target.WorkObject != "wobj0" || target.Translation is not [0.35, 0, 0.3] || target.Name != "AboveA")
+    throw new Exception("Target pose or default workobject parsing failed");
+if (SceneRequestParser.Parse("/api/targets", targetJson[..^1] + ",\"workobject\":\"tableA\"}").WorkObject != "tableA")
+    throw new Exception("Explicit target workobject parsing failed");
+foreach (var invalid in new[] { targetJson.Replace("robotId", "objectId"),
+    targetJson.Replace("{00112233-4455-6677-8899-aabbccddeeff}", "missing-guid"),
+    targetJson.Replace("[0,0,0]", "[0,0,1e999]"), targetJson[..^1] + ",\"workobject\":null}" })
+{
+    try { SceneRequestParser.Parse("/api/targets", invalid); throw new Exception("Invalid target request accepted"); }
+    catch (FormatException) { }
+}
+Console.WriteLine("Passed target request validation cases.");
 
 var robotJson = "{\"requestId\":\"00112233445566778899aabbccddeeff\",\"stationId\":\"station\",\"model\":\"pkg/model.rslib\",\"translation\":[0,0,0],\"rotation\":[0,0,0]}";
 if (RobotImportRequest.Parse(robotJson).Model != "pkg/model.rslib") throw new Exception("Robot request parsing failed");

@@ -59,6 +59,7 @@ Invoke-RestMethod 'http://127.0.0.1:8766/api/status' -Headers @{ 'X-RobotStudio-
 - `POST /api/parts/box`, `/api/parts/move`, `/api/parts/delete`: experimental box-part edits described below.
 - `GET /api/library/robots`, `POST /api/robots`, `GET /api/jobs/{jobId}`, `GET /api/robots/{objectId}/joints`: experimental robot import and model joint inspection described below.
 - `GET /api/library/robotware`, `GET /api/controllers`: RobotWare package discovery and station virtual controller inspection.
+- `GET /api/targets`, `POST /api/targets`: list and create station targets for virtual controller motion tasks.
 
 For `POST /api/station/create-test`, send an explicitly empty body (`Content-Length: 0`); otherwise HTTP.sys may return 411 before the request reaches the add-in. For example, with the `$token` variable from above:
 
@@ -83,6 +84,18 @@ On RobotStudio 2026.3 (build 26.3.11844.1), the tester verified simulation state
 `GET /api/library/robotware` lists RobotWare distribution package candidates in the current user's default ABB package directory. The response includes `package` and `packageVersion`, derived from the directory name (for example `ABB.RobotWare-6.16.3007` and `6.16.3007`), sorted by numeric version descending. Missing or unsupported package locations can yield an empty array. A listed package does not establish compatibility with a given mechanism or the version a controller is running.
 
 After creating a controller in RobotStudio, call `GET /api/controllers`. Match its `stationId` to the intended station. Compare each controller's `mappingState` and the `mechanicalUnits[].objectId` values with the imported robot's ID from `GET /api/objects`. An unlinked unit has a null `objectId`. `controllerId` identifies the controller object in the station and `systemState` reports its SDK state. An active station with no virtual controllers returns an empty array. With no active station the route returns 409. This inventory reads only virtual controllers in the active station and does not report RAPID execution or motor state. Automated creation from layout is not yet available.
+
+### Experimental station targets
+
+After creating a virtual controller in RobotStudio, use `GET /api/controllers` and `GET /api/objects` to identify its mapped robot. Create a target using `POST /api/targets` with `Content-Type: application/json` and this shape:
+
+```json
+{"stationId":"<exact active station ID>","robotId":"<robot object GUID>","name":"AboveA","translation":[0.35,0,0.3],"rotation":[0,0,0],"workobject":"wobj0"}
+```
+
+`translation` uses world metres. `rotation` uses world Euler ZYX angles as `[x,y,z]` in radians. The optional `workobject` defaults to `wobj0` and must resolve to one existing fixed workobject in the robot task. The caller must specify the active station and a robot mapped to exactly one virtual controller motion task. With an inactive simulator, the API creates the target as one undo step and returns HTTP 200 with `target` and `saved: false`. An invalid body returns 400. A station mismatch, an unavailable or ambiguous mapping/workobject, or a duplicate or unavailable RAPID name returns 409. On timeout, check the target list before retrying.
+
+`GET /api/targets` returns the active station ID, units and a `targets` array for its virtual controller motion tasks. Each target includes `targetId`, `name`, `taskId`, `robotId` (null if unmapped), `workobject`, world pose and `configurationStatus`. No active station returns 409. New targets have configuration status `Undefined`. Creation updates only the station model. It neither calculates reachability nor writes or executes RAPID. Verify the configuration, TCP and clearances before using a target in a path.
 
 ### Experimental scene edits
 
@@ -119,7 +132,7 @@ Generate a new UUID **before** sending the request and retain both the ID and ex
 
 Jobs are held **only in memory**; restarting RobotStudio loses them, and a 404 after restart or expiry does not prove that the import did not happen. The store holds up to 64 jobs and removes completed jobs on later submissions after at least one hour; queued and running jobs are not expired. If an SDK call starts and then fails, or the station changes during import, the job is marked failed with `outcomeUncertain: true`: an object may already exist. Inspect the station before taking further action. Do not retry a mutation after an unknown job, lost process, timeout or uncertain outcome. Job polling stays available during import, but other queued station operations wait until it completes.
 
-Import checks the exact active station ID, inactive simulator state, absence of virtual controllers and attachments, and an available UI synchronization context. It then imports a selected library and sets the robot's world pose (metres and Euler ZYX `[x,y,z]` radians). The operation may leave the station dirty and does not save it or create a virtual controller. Existing scene-edit controller restrictions still apply. `GET /api/robots/{objectId}/joints` reports the active station's model joint values and types: rotations are radians and linear axes metres. These are model values, not proof of controller mode, RAPID state or physical position. The API does not yet create controllers, tools, targets, RAPID paths or gripper logic.
+Import checks the exact active station ID, inactive simulator state, absence of virtual controllers and attachments, and an available UI synchronization context. It then imports a selected library and sets the robot's world pose (metres and Euler ZYX `[x,y,z]` radians). The operation may leave the station dirty and does not save it or create a virtual controller. Existing scene-edit controller restrictions still apply. `GET /api/robots/{objectId}/joints` reports the active station's model joint values and types: rotations are radians and linear axes metres. These are model values, not proof of controller mode, RAPID state or physical position. The API does not yet create controllers, tools, RAPID paths or gripper logic.
 
 ## Contributing
 

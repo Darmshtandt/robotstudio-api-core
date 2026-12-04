@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace RobotStudioApiCore;
 
-internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation);
+internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null);
 
 internal static class SceneRequestParser
 {
@@ -16,6 +16,7 @@ internal static class SceneRequestParser
             "/api/parts/box" => new[] { "stationId", "name", "size", "translation", "rotation" },
             "/api/parts/move" => new[] { "stationId", "objectId", "translation", "rotation" },
             "/api/parts/delete" => new[] { "stationId", "objectId" },
+            "/api/targets" => new[] { "stationId", "robotId", "name", "translation", "rotation", "workobject" },
             _ => throw new FormatException("Unknown operation")
         };
         var seen = new HashSet<string>();
@@ -41,6 +42,14 @@ internal static class SceneRequestParser
             return result;
         }
         var station = Text("stationId", 128);
+        if (route == "/api/targets")
+        {
+            var robot = Text("robotId", 38);
+            if (!Guid.TryParse(robot, out _)) throw new FormatException("Invalid robotId");
+            return new SceneRequest(station, robot, Text("name", 32), null,
+                Vector("translation", false), Vector("rotation", false),
+                root.TryGetProperty("workobject", out _) ? Text("workobject", 32) : "wobj0");
+        }
         var id = route == "/api/parts/box" ? null : Text("objectId", 128);
         var name = route == "/api/parts/box" ? Text("name", 128) : null;
         var size = route == "/api/parts/box" ? Vector("size", true) : null;

@@ -186,7 +186,7 @@ public static class Bridge
                 return;
             }
             SceneRequest? scene = null;
-            if (route.StartsWith("/api/parts/", StringComparison.Ordinal))
+            if (request.HttpMethod == "POST" && (route == "/api/targets" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
             {
                 if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
                     !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
@@ -226,7 +226,7 @@ public static class Bridge
             { await Reply(context, 409, new { error = ex.Message }); }
             catch { await Reply(context, 500, new { error = route == "/api/station/create-test"
                 ? "Test station creation failed; inspect actual state and files before retry"
-                : route.StartsWith("/api/parts/", StringComparison.Ordinal)
+                : scene != null
                 ? "Scene operation failed; inspect actual state before retry"
                 : route == "/api/controllers" ? "Virtual controller inventory failed" : "Station read failed" }); }
         }
@@ -316,6 +316,11 @@ public static class Bridge
                 }).ToArray();
                 item.Result.TrySetResult(new { stationId = station.UniqueId.ToString(), controllers });
             }
+            else if (item.Route == "/api/targets")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(item.Scene is { } target ? CreateTarget(station, target) : ReadTargets(station));
+            }
             else if (RequestPolicy.IsJointsRoute(item.Route))
             {
                 if (station == null) throw new NoActiveStationException();
@@ -364,6 +369,78 @@ public static class Bridge
         var r = request.Rotation;
         robot.Transform.GlobalMatrix = new Matrix4(new Vector3(t[0], t[1], t[2]), new Vector3(r[0], r[1], r[2]));
         return new { stationId = request.StationId, objectId = robot.UniqueId.ToString(), model = request.Model, saved = false };
+    }
+
+    private static object ReadTargets(Station station)
+    {
+        var targets = station.VirtualControllers.SelectMany(controller => controller.Tasks)
+            .SelectMany(task => task.Targets.Select(target => TargetSnapshot(task, target))).ToArray();
+        return new { stationId = station.UniqueId.ToString(), units = new { translation = "m", angles = "rad" }, targets };
+    }
+
+    private static object TargetSnapshot(RsTask task, RsTarget target)
+    {
+        var pose = target.Transform.GlobalMatrix;
+        var angles = pose.EulerZYX;
+        return new
+        {
+            targetId = target.UniqueId.ToString(), target.Name,
+            taskId = task.UniqueId.ToString(), robotId = task.Mechanism?.UniqueId.ToString(),
+            workobject = target.WorkObject.Name,
+            translation = new[] { pose.t.x, pose.t.y, pose.t.z },
+            rotation = new[] { angles.x, angles.y, angles.z },
+            configurationStatus = target.RobTarget.ConfigurationStatus.ToString()
+        };
+    }
+
+    private static object CreateTarget(Station station, SceneRequest request)
+    {
+        if (station.UniqueId.ToString() != request.StationId)
+            throw new SceneConflictException("Active station changed; refresh status");
+        if (Simulator.State is not (SimulationState.Init or SimulationState.Ready or SimulationState.Stopped))
+            throw new SceneConflictException("Target creation requires an inactive simulator");
+
+        var robotId = Guid.Parse(request.ObjectId!);
+        var tasks = station.VirtualControllers.Where(controller => controller.MappingState == ControllerMappingState.Mapped)
+            .SelectMany(controller => controller.Tasks)
+            .Where(task => task.Mechanism is { MechanismType: MechanismType.Robot } robot &&
+                Guid.TryParse(robot.UniqueId.ToString(), out var id) && id == robotId).ToArray();
+        if (tasks.Length != 1) throw new SceneConflictException("Robot must be mapped to exactly one virtual controller motion task");
+        var task = tasks[0];
+        var workobjects = task.DataDeclarations.OfType<RsWorkObject>()
+            .Concat(task.ActiveWorkObject is { } active ? [active] : Array.Empty<RsWorkObject>())
+            .Where(wobj => string.Equals(wobj.Name, request.WorkObject, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(wobj => wobj.UniqueId).ToArray();
+        if (workobjects.Length != 1 || workobjects[0].RobotHold || !workobjects[0].UserFrameProgrammed)
+            throw new SceneConflictException("Select a unique fixed workobject from the robot task");
+
+        var name = request.Name!;
+        if (!task.IsValidRapidNameInTaskScope(name) ||
+            task.Targets.Any(target => string.Equals(target.Name, name, StringComparison.OrdinalIgnoreCase)) ||
+            task.DataDeclarations.Any(data => string.Equals(data.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new SceneConflictException("Target name is invalid or already used in the task");
+
+        Project.UndoContext.BeginUndoStep("RobotStudio API Core: create target");
+        try
+        {
+            var robTarget = new RsRobTarget { Name = name };
+            task.DataDeclarations.Add(robTarget);
+            var target = new RsTarget(workobjects[0], robTarget) { Name = name };
+            task.Targets.Add(target);
+            var translation = request.Translation!;
+            var rotation = request.Rotation!;
+            target.Transform.GlobalMatrix = new Matrix4(
+                new Vector3(translation[0], translation[1], translation[2]),
+                new Vector3(rotation[0], rotation[1], rotation[2]));
+            robTarget.ConfigurationStatus = ConfigurationStatus.Undefined;
+            return new { stationId = request.StationId, target = TargetSnapshot(task, target), saved = false };
+        }
+        catch
+        {
+            Project.UndoContext.CancelUndoStep(CancelUndoStepType.Rollback);
+            throw;
+        }
+        finally { Project.UndoContext.EndUndoStep(); }
     }
 
     private static void OpenTestStationView(Station station)
