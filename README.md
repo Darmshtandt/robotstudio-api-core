@@ -88,7 +88,7 @@ For a repeatable live check, create a separate station with `POST /api/station/c
 
 ### Experimental robot import and jobs
 
-`GET /api/library/robots` lists candidates from per-user `%LOCALAPPDATA%\ABB\DistributionPackages2\ABB.RobotStudio.Models.IRB*` packages only, with at most 2000 files. Other RobotStudio package locations and non-IRB models are not discovered. Each returned `model` is an opaque package-and-library identifier; it is not a filesystem path to supply yourself. A listed library is a candidate, not proof it contains a usable robot or matches a RobotWare version. Robot import has not yet been verified in RobotStudio.
+`GET /api/library/robots` lists candidates from per-user `%LOCALAPPDATA%\ABB\DistributionPackages2\ABB.RobotStudio.Models.IRB*` packages only, with at most 2000 files. Other RobotStudio package locations and non-IRB models are not discovered. Each returned `model` is an opaque package-and-library identifier; it is not a filesystem path to supply yourself. A listed library is a candidate, not proof it contains a usable robot or matches a RobotWare version. Import and six model joint readings were checked with one IRB 120 library in RobotStudio 2026.3; controller creation and robot motion were not checked.
 
 `POST /api/robots` accepts an `application/json` body of at most 4096 bytes:
 

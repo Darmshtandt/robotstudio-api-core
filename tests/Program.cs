@@ -16,6 +16,7 @@ var cases = new (string Method, string Route, string Host, string? Origin, strin
     ("GET", "/api/jobs/00112233445566778899aabbccddeeff", "127.0.0.1:8766", null, token, 200),
     ("GET", "/api/jobs/not-a-job", "127.0.0.1:8766", null, token, 404),
     ("GET", "/api/robots/00112233-4455-6677-8899-aabbccddeeff/joints", "127.0.0.1:8766", null, token, 200),
+    ("GET", "/api/robots/%7B00112233-4455-6677-8899-aabbccddeeff%7D/joints", "127.0.0.1:8766", null, token, 200),
     ("POST", "/api/robots/00112233-4455-6677-8899-aabbccddeeff/joints", "127.0.0.1:8766", null, token, 405),
     ("POST", "/api/station/create-test", "127.0.0.1:8766", null, "wrong", 401),
     ("GET", "/api/status", "127.0.0.1:8766", null, null, 401),
@@ -76,3 +77,32 @@ var admissions = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => Task.Run
 if (admissions.Count(x => x == JobAdmission.Created) != 1 || admissions.Count(x => x == JobAdmission.Existing) != 39 ||
     concurrentJobs.Existing("id", "other") != JobAdmission.Conflict) throw new Exception("Concurrent duplicate admission failed");
 Console.WriteLine("Passed robot request and job lifecycle cases.");
+
+var catalogRoot = Path.Combine(Path.GetTempPath(), "robotstudio-api-catalog-test-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var robotDir = Path.Combine(catalogRoot, "ABB.RobotStudio.Models.IRB120-1.1", "RobotStudio", "LibraryComponents");
+    var otherDir = Path.Combine(catalogRoot, "Other.Package", "RobotStudio", "LibraryComponents");
+    Directory.CreateDirectory(robotDir);
+    Directory.CreateDirectory(otherDir);
+    File.WriteAllText(Path.Combine(robotDir, "IRB120_3_58_G_01.rslib"), "fixture");
+    File.WriteAllText(Path.Combine(robotDir, "fixture.rslib"), "fixture");
+    File.WriteAllText(Path.Combine(otherDir, "IRB000.rslib"), "fixture");
+    var models = RobotCatalog.Find(catalogRoot);
+    if (models.Length != 1 || models[0].Model != "ABB.RobotStudio.Models.IRB120-1.1/IRB120_3_58_G_01.rslib")
+        throw new Exception("Robot catalog scope or model identity failed");
+    Console.WriteLine("Passed robot catalog scope case.");
+}
+finally
+{
+    var fullRoot = Path.GetFullPath(catalogRoot);
+    var tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    if (Directory.Exists(fullRoot))
+    {
+        if (!string.Equals(Path.GetDirectoryName(fullRoot), tempRoot, StringComparison.OrdinalIgnoreCase) ||
+            !Path.GetFileName(fullRoot).StartsWith("robotstudio-api-catalog-test-", StringComparison.Ordinal) ||
+            (File.GetAttributes(fullRoot) & FileAttributes.ReparsePoint) != 0)
+            throw new Exception("Refusing to delete an unexpected catalog test directory");
+        Directory.Delete(fullRoot, true);
+    }
+}
