@@ -73,7 +73,9 @@ Do not close an active station, stop a simulation or run robot motion merely to 
 
 At execution, the exact active station must still match. Start requires simulator state `Ready` or `Stopped`; stop requires `Running` or `Paused`. A failed precondition is reported in the job. A successful job means the ABB SDK call returned; its result includes a state and time snapshot, which may have changed again by the time it is read. An SDK error after invocation or a station switch is reported as an uncertain outcome. Inspect actual station and simulator state before taking further action; do not blindly retry. `GET /api/simulation` reports the simulator, not RAPID or physical controller state.
 
-Start may load the simulation configuration's saved initial state, start RAPID or trigger simulated motion and other station logic; stop may alter or remove transient data. They are intended only for an explicitly authorized scenario. These operations share the UI queue with station work; a long or stuck operation can delay them and `/api/simulation`, and job state is volatile. **The API stop is not an emergency stop or a guaranteed stop mechanism.** Establish an independent stop and recovery plan. These endpoints have not yet been tested in a live RobotStudio simulation.
+Start may load the simulation configuration's saved initial state, start RAPID or trigger simulated motion and other station logic; stop may alter or remove transient data. They are intended only for an explicitly authorized scenario. These operations share the UI queue with station work; a long or stuck operation can delay them and `/api/simulation`, and job state is volatile. **The API stop is not an emergency stop or a guaranteed stop mechanism.** Establish an independent stop and recovery plan.
+
+On RobotStudio 2026.3 (build 26.3.11844.1), the tester verified simulation state reads, rejection of a wrong station ID and of a stop request while idle, and job ID reuse. On an empty station, the start job completed with `Running` in its result. The next state read returned `Stopped` because the empty simulation ended before a stop request could be sent. Stopping an active simulation through the API remains unverified.
 
 ### Experimental scene edits
 
@@ -98,7 +100,7 @@ For a repeatable live check, create a separate station with `POST /api/station/c
 
 ### Experimental robot import and jobs
 
-`GET /api/library/robots` lists candidates from per-user `%LOCALAPPDATA%\ABB\DistributionPackages2\ABB.RobotStudio.Models.IRB*` packages only, with at most 2000 files. Other RobotStudio package locations and non-IRB models are not discovered. Each returned `model` is an opaque package-and-library identifier; it is not a filesystem path to supply yourself. A listed library is a candidate, not proof it contains a usable robot or matches a RobotWare version. Import and six model joint readings were checked with one IRB 120 library in RobotStudio 2026.3; controller creation and robot motion were not checked.
+`GET /api/library/robots` lists candidates from per-user `%LOCALAPPDATA%\ABB\DistributionPackages2\ABB.RobotStudio.Models.IRB*` packages only, with at most 2000 files. Other RobotStudio package locations and non-IRB models are not discovered. Each returned `model` is an opaque package-and-library identifier; it is not a filesystem path to supply yourself. A listed library is a candidate, not proof it contains a usable robot or matches a RobotWare version. On RobotStudio 2026.3 the tester imported an IRB 120, read six model joint values and repeated the same request without creating a second mechanism. Controller creation and robot motion remain unverified.
 
 `POST /api/robots` accepts an `application/json` body of at most 4096 bytes:
 
