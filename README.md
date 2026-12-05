@@ -152,6 +152,13 @@ and response semantics.
 ID and expected-file checks. Controller/RAPID data is not saved by this operation.
 See the [save contract](docs/station-save.md).
 
+## Smart Component gripper preparation
+
+`GET/POST /api/grippers` reads or prepares a disabled gripper assembly using ABB
+Attacher, Detacher and LogicGate components, associated with an API-created tool.
+This phase exposes configuration only, without executing grip/release or writing
+controller signals. See the [API contract](docs/grippers.md).
+
 ## Contributing
 
 Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline tests and does not validate the add-in or RobotStudio integration.

@@ -263,3 +263,27 @@ foreach (var method in new[] { "GET", "POST", "DELETE" })
 if (RequestPolicy.Check("POST", "/api/station/save", "127.0.0.1:8766", null, null, token) != 401)
     throw new Exception("Save authentication failed");
 Console.WriteLine("Passed station-save request mapping, 4 malformed requests and route/auth policy.");
+
+var gripperJson = """
+{"stationId":"station","robotId":"00112233-4455-6677-8899-aabbccddeeff","taskId":"00112233-4455-6677-8899-aabbccddeeff","toolId":"00112233-4455-6677-8899-aabbccddeeff","name":"Grip_Test"}
+""";
+var gripperRequest = SceneRequestParser.Parse("/api/grippers", gripperJson).Gripper;
+if (gripperRequest?.Name != "Grip_Test" || gripperRequest.ProductId != null)
+    throw new Exception("Gripper request mapping failed");
+var withProduct = gripperJson.Replace("\"name\":", "\"productId\":\"00112233-4455-6677-8899-aabbccddeeff\",\"name\":");
+if (GripperRequest.Parse(withProduct).ProductId != Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"))
+    throw new Exception("Gripper product mapping failed");
+var badGrippers = new[] { "{}", "[]", gripperJson.Replace("Grip_Test", "Bad Name"), gripperJson.Replace("Grip_Test", new string('a',65)),
+    gripperJson.Replace("\"toolId\"", "\"unknown\""), gripperJson.Replace("\"name\":", "\"name\":\"duplicate\",\"name\":"),
+    withProduct.Replace("\"productId\":\"00112233-4455-6677-8899-aabbccddeeff\"", "\"productId\":null"),
+    gripperJson.Replace("00112233-4455-6677-8899-aabbccddeeff", "invalid") };
+foreach (var bad in badGrippers) {
+    try { GripperRequest.Parse(bad); throw new Exception("Invalid gripper accepted"); }
+    catch (FormatException) { }
+}
+foreach (var method in new[] { "GET", "POST", "DELETE" })
+    if (RequestPolicy.Check(method, "/api/grippers", "127.0.0.1:8766", null, token, token) != (method == "DELETE" ? 405 : 200))
+        throw new Exception("Gripper route policy failed");
+if (RequestPolicy.Check("POST", "/api/grippers", "127.0.0.1:8766", null, null, token) != 401)
+    throw new Exception("Gripper authentication failed");
+Console.WriteLine($"Passed gripper mapping with/without product, {badGrippers.Length} invalid requests and route/auth policy.");

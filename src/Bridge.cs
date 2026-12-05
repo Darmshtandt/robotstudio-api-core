@@ -186,7 +186,7 @@ public static partial class Bridge
                 return;
             }
             SceneRequest? scene = null;
-            if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
+            if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" or "/api/grippers" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
             {
                 if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
                     !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
@@ -326,6 +326,11 @@ public static partial class Bridge
             {
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(ReadControllerStates(station));
+            }
+            else if (item.Route == "/api/grippers")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(item.Scene?.Gripper is { } gripper ? await CreateGripper(station, gripper) : ReadGrippers(station));
             }
             else if (item.Route == "/api/tools")
             {
