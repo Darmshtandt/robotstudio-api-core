@@ -152,6 +152,13 @@ public static partial class Bridge
             gripper.Bindings.Add(new PropertyBinding(gripper, "ToolBody", attach, "Parent"));
             gripper.Bindings.Add(new PropertyBinding(gripper, "Product", attach, "Child"));
             gripper.Bindings.Add(new PropertyBinding(gripper, "Product", detach, "Child"));
+            // Binding registration alone need not propagate the source's initial
+            // value. Initialize through the public SDK while Execute stays low.
+            foreach (var binding in gripper.Bindings) binding.Update();
+            if ((attach.Properties["Parent"].Value as ProjectObject)?.UniqueId != body.UniqueId ||
+                (attach.Properties["Child"].Value as ProjectObject)?.UniqueId != product?.UniqueId ||
+                (detach.Properties["Child"].Value as ProjectObject)?.UniqueId != product?.UniqueId)
+                throw new SceneConflictException("Prepared bindings did not initialize action object references");
             gripper.Connections.Add(new IOConnection(gripper, "diEnabled", gripGate, "InputA"));
             gripper.Connections.Add(new IOConnection(gripper, "diGrip", gripGate, "InputB"));
             gripper.Connections.Add(new IOConnection(gripGate, "Output", attach, "Execute"));

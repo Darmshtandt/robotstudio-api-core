@@ -44,6 +44,13 @@ Detach.Child. Attach.Mount=false preserves the current pose when a future attach
 is executed; Detach.KeepPosition=true requests preservation of World pose on release.
 No attachment is created or removed during preparation.
 
+After registration, each binding is explicitly initialized with public SDK
+PropertyBinding.Update(). A successful POST confirms Attach.Parent resolves to
+ToolBody and both action Child properties resolve to Product (null when omitted),
+without starting simulation or setting Execute. If initialization does not match,
+creation returns 409 and rolls back. GET does not repair or migrate assemblies
+created by earlier versions; manually edited configurations are only observed.
+
 Signals start at 0. diEnabled is a persistent DigitalInput; diGrip and diRelease
 are auto-reset DigitalInputs. GripGate and ReleaseGate are AND gates with zero
 delay: each combines diEnabled with its command and drives the action's Execute.
@@ -99,4 +106,5 @@ and representation. API Core owns this HTTP contract; ABB's model is authoritati
 for component properties, signals, bindings and attachments.
 
 Public SDK references: [SmartComponent](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.SmartComponent.html),
+[PropertyBinding](https://developercenter.robotstudio.com/api/robotstudio/api/ABB.Robotics.RobotStudio.Stations.PropertyBinding.html),
 [Smart Component introduction](https://developercenter.robotstudio.com/api/robotstudio/articles/Concepts/SmartComponentTopics/SmartComponentIntroduction.html).
