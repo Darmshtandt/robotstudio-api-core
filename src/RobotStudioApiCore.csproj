@@ -14,6 +14,7 @@
     <Reference Include="ABB.Robotics.RobotStudio.Environment"><HintPath>$(RobotStudioBin)\ABB.Robotics.RobotStudio.Environment.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ABB.Robotics.RobotStudio.Stations.Forms"><HintPath>$(RobotStudioBin)\ABB.Robotics.RobotStudio.Stations.Forms.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ABB.Robotics.Math"><HintPath>$(RobotStudioBin)\ABB.Robotics.Math.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ABB.Robotics.Controllers.PC"><HintPath>$(RobotStudioBin)\ABB.Robotics.Controllers.PC.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <Target Name="CheckRobotStudioSdk" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(RobotStudioBin)\ABB.Robotics.RobotStudio.dll')">
     <Error Text="RobotStudio SDK not found. Set RobotStudioBin to the installed RobotStudio Bin directory." />

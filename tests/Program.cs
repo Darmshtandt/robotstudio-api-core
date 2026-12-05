@@ -174,3 +174,92 @@ finally
         Directory.Delete(fullRoot, true);
     }
 }
+
+var pathJson = """
+{"stationId":"station","robotId":"00112233-4455-6677-8899-aabbccddeeff","taskId":"00112233-4455-6677-8899-aabbccddeeff","name":"Transfer","steps":[{"targetId":"00112233-4455-6677-8899-aabbccddeeff","motion":"MoveL","speed":"v50","zone":"fine"}]}
+""";
+var pathRequest = PathRequest.Parse(pathJson);
+if (pathRequest.Steps.Length != 1 || pathRequest.Steps[0].Speed != "v50" ||
+    SceneRequestParser.Parse("/api/paths", pathJson).Path?.TaskId != pathRequest.TaskId)
+    throw new Exception("Path request mapping failed");
+var pathStepJson = pathJson[(pathJson.IndexOf("[{", StringComparison.Ordinal) + 1)..^2];
+var pathPrefix = pathJson[..pathJson.IndexOf("[{", StringComparison.Ordinal)];
+if (PathRequest.Parse(pathJson.Replace("MoveL", "MoveJ")).Steps[0].Motion != "MoveJ" ||
+    PathRequest.Parse(pathPrefix + "[" + string.Join(",", Enumerable.Repeat(pathStepJson, 32)) + "]}").Steps.Length != 32)
+    throw new Exception("Supported path motion or step boundary failed");
+var badPaths = new[] {
+    pathJson.Replace("MoveL", "MoveC"), pathJson.Replace("v50", "v500"),
+    pathJson.Replace("fine", "z100"), pathJson.Replace("targetId", "targetName"),
+    pathJson.Replace("\"name\":", "\"extra\":0,\"name\":"),
+    pathJson.Replace("\"zone\":\"fine\"", "\"zone\":null"),
+    pathJson.Replace("\"motion\":\"MoveL\"", "\"motion\":\"MoveL\",\"motion\":\"MoveJ\""),
+    pathJson.Replace("00112233-4455-6677-8899-aabbccddeeff", "invalid"),
+    pathJson.Replace("\"steps\":[{", "\"steps\":null,\"ignored\":[{"), "[]",
+    pathJson[..pathJson.IndexOf("[{", StringComparison.Ordinal)] + "[]}",
+    pathPrefix + "[" + string.Join(",", Enumerable.Repeat(pathStepJson, 33)) + "]}"
+};
+foreach (var bad in badPaths) {
+    try { PathRequest.Parse(bad); throw new Exception("Invalid path accepted"); }
+    catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { }
+}
+foreach (var method in new[] { "GET", "POST", "DELETE" })
+    if (RequestPolicy.Check(method, "/api/paths", "127.0.0.1:8766", null, token, token) != (method == "DELETE" ? 405 : 200))
+        throw new Exception("Path route policy failed");
+if (RequestPolicy.Check("POST", "/api/paths", "127.0.0.1:8766", null, null, token) != 401)
+    throw new Exception("Path authentication failed");
+Console.WriteLine($"Passed path mapping, {badPaths.Length} rejection and 4 route-policy cases.");
+
+var toolJson = """
+{"stationId":"station","robotId":"00112233-4455-6677-8899-aabbccddeeff","taskId":"00112233-4455-6677-8899-aabbccddeeff","name":"ApiTool","tcp":{"translation":[0,0,0.12],"rotation":[0,0,0]},"bodySize":[0.04,0.04,0.1],"load":{"mass":0.5,"cog":[0,0,0.05],"axesOfMoment":[1,0,0,0],"inertia":[0,0,0]}}
+""";
+var toolRequest = SceneRequestParser.Parse("/api/tools", toolJson).Tool;
+if (toolRequest is null || toolRequest.Mass != 0.5 || toolRequest.Translation[2] != 0.12 || toolRequest.BodySize[0] != 0.04)
+    throw new Exception("Tool request mapping failed");
+var badTools = new[] {
+    toolJson.Replace("\"mass\":0.5", "\"mass\":-1"),
+    toolJson.Replace("[0.04,0.04,0.1]", "[0,0.04,0.1]"),
+    toolJson.Replace("[1,0,0,0]", "[0,0,0,0]"),
+    toolJson.Replace("\"inertia\":[0,0,0]", "\"inertia\":[3,1,1]"),
+    toolJson.Replace("\"tcp\":{", "\"tcp\":{\"rotation\":[0,0,0],"),
+    toolJson.Replace("\"rotation\":[0,0,0]", "\"rotation\":null"),
+    toolJson.Replace("\"cog\":[0,0,0.05],", ""),
+    toolJson.Replace("\"load\":{", "\"load\":{\"extra\":1,"),
+    toolJson.Replace("[0,0,0.12]", "[0,0,1e999]"),
+    toolJson.Replace("00112233-4455-6677-8899-aabbccddeeff", "invalid")
+};
+foreach (var bad in badTools) {
+    try { ToolRequest.Parse(bad); throw new Exception("Invalid tool accepted"); }
+    catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException) { }
+}
+var toolPathJson = pathJson.Replace("\"name\":", "\"toolId\":\"00112233-4455-6677-8899-aabbccddeeff\",\"name\":");
+if (PathRequest.Parse(toolPathJson).ToolId != Guid.Parse("00112233-4455-6677-8899-aabbccddeeff") || PathRequest.Parse(pathJson).ToolId != null)
+    throw new Exception("Explicit/default path tool failed");
+try { PathRequest.Parse(toolPathJson.Replace("\"toolId\":\"00112233-4455-6677-8899-aabbccddeeff\"", "\"toolId\":null")); throw new Exception("Null tool ID accepted"); }
+catch (FormatException) { }
+foreach (var route in new[] { "/api/tools", "/api/controllers/state" }) {
+    foreach (var method in new[] { "GET", "POST", "DELETE" }) {
+        var expected = method == "GET" || route == "/api/tools" && method == "POST" ? 200 : 405;
+        if (RequestPolicy.Check(method, route, "127.0.0.1:8766", null, token, token) != expected)
+            throw new Exception("Tool/controller route policy failed");
+    }
+    if (RequestPolicy.Check("GET", route, "127.0.0.1:8766", null, null, token) != 401)
+        throw new Exception("Tool/controller authentication failed");
+}
+Console.WriteLine($"Passed tool request mapping, {badTools.Length} rejection cases, path tool selection and controller/tool route policy.");
+
+var saveJson = """
+{"stationId":"station","expectedStationFile":"C:\\Test\\API_Test.rsstn"}
+""";
+if (SceneRequestParser.Parse("/api/station/save", saveJson).Save?.ExpectedStationFile != @"C:\Test\API_Test.rsstn")
+    throw new Exception("Save request mapping failed");
+foreach (var bad in new[] { "{}", saveJson.Replace("\"station\"", "null"), saveJson.Replace("\"stationId\":", "\"extra\":1,\"stationId\":"),
+    saveJson.Replace("\"stationId\":", "\"stationId\":\"duplicate\",\"stationId\":") }) {
+    try { StationSaveRequest.Parse(bad); throw new Exception("Invalid save accepted"); }
+    catch (FormatException) { }
+}
+foreach (var method in new[] { "GET", "POST", "DELETE" })
+    if (RequestPolicy.Check(method, "/api/station/save", "127.0.0.1:8766", null, token, token) != (method == "POST" ? 200 : 405))
+        throw new Exception("Save route policy failed");
+if (RequestPolicy.Check("POST", "/api/station/save", "127.0.0.1:8766", null, null, token) != 401)
+    throw new Exception("Save authentication failed");
+Console.WriteLine("Passed station-save request mapping, 4 malformed requests and route/auth policy.");

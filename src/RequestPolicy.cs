@@ -11,7 +11,9 @@ internal static class RequestPolicy
         if (host != "127.0.0.1:8766" || origin != null) return 403;
         if (!CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(supplied ?? ""), Encoding.UTF8.GetBytes(expected))) return 401;
-        if (route == "/api/targets") return method is "GET" or "POST" ? 200 : 405;
+        if (route is "/api/targets" or "/api/paths" or "/api/tools") return method is "GET" or "POST" ? 200 : 405;
+        if (route == "/api/station/save") return method == "POST" ? 200 : 405;
+        if (route == "/api/controllers/state") return method == "GET" ? 200 : 405;
         if (method == "GET" && route is "/api/status" or "/api/objects" or "/api/simulation" or "/api/controllers" or "/api/library/robotware") return 200;
         if (method == "GET" && (route == "/api/library/robots" || IsJobRoute(route) || IsJointsRoute(route))) return 200;
         if (method == "POST" && route == "/api/robots") return 200;

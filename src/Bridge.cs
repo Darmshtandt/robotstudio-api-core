@@ -14,7 +14,7 @@ using System.Text.Json;
 namespace RobotStudioApiCore;
 
 // ABB SDK operations execute on RobotStudio's UI thread, not on listener threads.
-public static class Bridge
+public static partial class Bridge
 {
     private sealed class NoActiveStationException : Exception { }
     private sealed class SceneConflictException(string message) : Exception(message) { }
@@ -186,7 +186,7 @@ public static class Bridge
                 return;
             }
             SceneRequest? scene = null;
-            if (request.HttpMethod == "POST" && (route == "/api/targets" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
+            if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
             {
                 if (request.ContentLength64 <= 0 || request.ContentLength64 > 4096 ||
                     !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
@@ -315,6 +315,27 @@ public static class Bridge
                     }).ToArray()
                 }).ToArray();
                 item.Result.TrySetResult(new { stationId = station.UniqueId.ToString(), controllers });
+            }
+            else if (item.Route == "/api/station/save")
+            {
+                if (station == null) throw new NoActiveStationException();
+                if (item.Scene?.Save is not { } saveRequest) throw new InvalidOperationException("Missing save request");
+                item.Result.TrySetResult(SaveStation(station, saveRequest));
+            }
+            else if (item.Route == "/api/controllers/state")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(ReadControllerStates(station));
+            }
+            else if (item.Route == "/api/tools")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(item.Scene?.Tool is { } tool ? CreateTool(station, tool) : ReadTools(station));
+            }
+            else if (item.Route == "/api/paths")
+            {
+                if (station == null) throw new NoActiveStationException();
+                item.Result.TrySetResult(item.Scene?.Path is { } path ? CreatePath(station, path) : ReadPaths(station));
             }
             else if (item.Route == "/api/targets")
             {
