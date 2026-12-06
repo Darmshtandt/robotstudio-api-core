@@ -1,0 +1,437 @@
+using ABB.Robotics.Math;
+using ABB.Robotics.RobotStudio;
+using ABB.Robotics.RobotStudio.Stations;
+using ABB.Robotics.RobotStudio.Stations.Forms;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+namespace RobotStudioApiCore;
+
+// Station-building operations: screenshot/view, compound parts, geometry import,
+// library components, mechanisms, attachments, Smart Components and Station Logic.
+// All ABB calls run on the UI thread through the shared queue.
+public static partial class Bridge
+{
+    private sealed class BadRequestException(string message) : Exception(message) { }
+
+    private static async Task HandleExtension(HttpListenerContext context, string route)
+    {
+        var request = context.Request;
+        string? json = null;
+        if (request.HttpMethod == "POST")
+        {
+            int limit = ExtensionRoutes.BodyLimit(route);
+            if (request.ContentLength64 <= 0 || request.ContentLength64 > limit ||
+                !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
+            { await Reply(context, 400, new { error = $"Expected application/json body of 1 to {limit} bytes" }); return; }
+            try
+            {
+                using var reader = new StreamReader(request.InputStream, Encoding.UTF8, false);
+                json = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                using var _ = JsonDocument.Parse(json);
+            }
+            catch (Exception ex) when (ex is JsonException or TimeoutException)
+            { await Reply(context, 400, new { error = "Invalid JSON body" }); return; }
+        }
+        else if (request.Url!.Query.Length > 0)
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(request.Url.Query);
+            json = JsonSerializer.Serialize(query.AllKeys.Where(k => k != null).ToDictionary(k => k!, k => query[k]));
+        }
+        if (Interlocked.Increment(ref pending) > QueueLimit)
+        {
+            Interlocked.Decrement(ref pending);
+            await Reply(context, 503, new { error = "Queue full" });
+            return;
+        }
+        var result = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Queue.Enqueue((route, new SceneRequest("", null, null, null, null, null, ExtensionJson: json), result, null, null, null));
+        try
+        {
+            var response = await result.Task.WaitAsync(TimeSpan.FromSeconds(120));
+            if (response is byte[] png)
+            {
+                context.Response.StatusCode = 200;
+                context.Response.ContentType = "image/png";
+                context.Response.Headers["Cache-Control"] = "no-store";
+                context.Response.ContentLength64 = png.Length;
+                await context.Response.OutputStream.WriteAsync(png);
+                context.Response.Close();
+            }
+            else await Reply(context, 200, response);
+        }
+        catch (TimeoutException)
+        {
+            result.TrySetCanceled();
+            await Reply(context, 503, new { error = "Request timed out; inspect actual state before any retry" });
+        }
+        catch (Exception ex) when (ex is FormatException or BadRequestException)
+        { await Reply(context, 400, new { error = ex.Message }); }
+        catch (NoActiveStationException)
+        { await Reply(context, 409, new { error = "No active station" }); }
+        catch (SceneConflictException ex)
+        { await Reply(context, 409, new { error = ex.Message }); }
+        catch (Exception ex)
+        { await Reply(context, 500, new { error = "Operation failed; inspect actual state before retry", detail = ex.GetType().Name + ": " + ex.Message }); }
+    }
+
+    private static async Task<object> RunExtension(string route, string? json)
+    {
+        if (route == "/api/screenshot") return Screenshot(json);
+        var station = Station.ActiveStation ?? throw new NoActiveStationException();
+        if (route == "/api/smartcomponents" && json == null) return ReadSmartComponents(station);
+        if (json == null) throw new BadRequestException("Missing body");
+        return route switch
+        {
+            "/api/view" => SetView(station, json),
+            "/api/parts/compound" => CreateCompoundPart(station, json),
+            "/api/geometry/import" => await ImportGeometry(station, json),
+            "/api/library/components" => await AddLibraryComponent(station, json),
+            "/api/mechanisms" => CreateMechanism(station, json),
+            "/api/mechanisms/pose" => await MoveMechanism(station, json),
+            "/api/objects/attach" => AttachObject(station, json),
+            "/api/objects/detach" => DetachObject(station, json),
+            "/api/objects/update" => UpdateObject(station, json),
+            "/api/smartcomponents" => CreateSmartComponent(station, json),
+            "/api/smartcomponents/properties" => SetSmartProperties(station, json),
+            "/api/smartcomponents/signals" => AddSmartSignals(station, json),
+            "/api/connections" => AddConnection(station, json),
+            "/api/bindings" => AddBinding(station, json),
+            "/api/signals/set" => SetSignal(station, json),
+            _ => throw new BadRequestException("Unknown route")
+        };
+    }
+
+    // ---------- shared helpers ----------
+
+    private static Matrix4 Pose(double[]? translation, double[]? rotation) =>
+        new(new Vector3(translation ?? [0, 0, 0]), new Vector3(rotation ?? [0, 0, 0]));
+
+    private static ProjectObject FindObject(Station station, Guid id, string what = "Object")
+    {
+        if (Guid.TryParse(station.UniqueId, out var sid) && sid == id) return station;
+        var found = station.GetAllObjects().Where(o => Guid.TryParse(o.UniqueId, out var g) && g == id)
+            .Concat(station.VirtualControllers.Where(o => Guid.TryParse(o.UniqueId, out var g) && g == id)).FirstOrDefault();
+        return found ?? throw new SceneConflictException($"{what} not found in active station");
+    }
+
+    private static T FindObject<T>(Station station, Guid id, string what) where T : ProjectObject =>
+        FindObject(station, id, what) as T ?? throw new SceneConflictException($"{what} has the wrong type");
+
+    private static void RequireUniqueRootName(Station station, string name)
+    {
+        if (station.GraphicComponents.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new SceneConflictException($"Name '{name}' is already used at station root");
+    }
+
+    private static T InUndoStep<T>(string name, Func<T> action)
+    {
+        Project.UndoContext.BeginUndoStep("RobotStudio API Core: " + name);
+        try { return action(); }
+        catch
+        {
+            Project.UndoContext.CancelUndoStep(CancelUndoStepType.Rollback);
+            throw;
+        }
+        finally { Project.UndoContext.EndUndoStep(); }
+    }
+
+    private static object PoseSnapshot(GraphicComponent component)
+    {
+        var m = component.Transform.GlobalMatrix;
+        return new { translation = new[] { m.t.x, m.t.y, m.t.z }, rotation = new[] { m.EulerZYX.x, m.EulerZYX.y, m.EulerZYX.z } };
+    }
+
+    // ---------- view ----------
+
+    private static GraphicControl ActiveView() =>
+        GraphicControl.ActiveGraphicControl ?? GraphicControl.GetAllGraphicControls().FirstOrDefault()
+        ?? throw new SceneConflictException("No graphics view is open");
+
+    private static byte[] Screenshot(string? json)
+    {
+        int width = 0, height = 0;
+        if (json != null)
+        {
+            var q = StrictJson.Parse(json, "width", "height");
+            if (q.Has("width") != q.Has("height")) throw new BadRequestException("Give both width and height");
+            if (q.Has("width"))
+            {
+                if (!int.TryParse(q.Text("width", 5), out width) || !int.TryParse(q.Text("height", 5), out height) ||
+                    width < 64 || height < 64 || width > 4096 || height > 4096) throw new BadRequestException("width/height must be 64..4096");
+            }
+        }
+        var view = ActiveView();
+        using var bitmap = width > 0 ? view.ScreenShot(width, height) : view.ScreenShot();
+        if (bitmap == null) throw new SceneConflictException("Screenshot unavailable");
+        using var stream = new MemoryStream();
+        bitmap.Save(stream, ImageFormat.Png);
+        return stream.ToArray();
+    }
+
+    private static object SetView(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "lookAt", "lookFrom", "viewAll", "objectId");
+        if (r.Text("stationId") != station.UniqueId) throw new SceneConflictException("Active station changed; refresh status");
+        var view = ActiveView();
+        if (r.OptBool("viewAll") == true) view.ViewAll(0);
+        else if (r.OptId("objectId") is { } id)
+        {
+            var target = FindObject<GraphicComponent>(station, id, "Object");
+            var box = target.GetBoundingBox(true);
+            var center = new Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
+            double size = Math.Max(0.2, Math.Sqrt(Math.Pow(box.max.x - box.min.x, 2) + Math.Pow(box.max.y - box.min.y, 2) + Math.Pow(box.max.z - box.min.z, 2)));
+            view.Camera.SetView(center, new Vector3(center.x + size, center.y + size, center.z + size * 0.8), new Vector3(0, 0, 1));
+        }
+        else
+        {
+            var at = r.Vector("lookAt");
+            var from = r.Vector("lookFrom");
+            view.Camera.SetView(new Vector3(at), new Vector3(from), new Vector3(0, 0, 1));
+        }
+        view.Invalidate();
+        var c = view.Camera;
+        return new { lookAt = new[] { c.LookAt.x, c.LookAt.y, c.LookAt.z }, lookFrom = new[] { c.LookFrom.x, c.LookFrom.y, c.LookFrom.z } };
+    }
+
+    // ---------- geometry ----------
+
+    private static object CreateCompoundPart(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "name", "bodies", "translation", "rotation", "color", "visible");
+        RequireEditableStation(station, r.Text("stationId"));
+        var name = r.Text("name");
+        RequireUniqueRootName(station, name);
+        var bodies = r.Objects("bodies", 64, "shape", "size", "radius", "height", "translation", "rotation");
+        var color = r.OptColor("color");
+        return InUndoStep("create compound part", () =>
+        {
+            var part = new Part { Name = name };
+            station.GraphicComponents.Add(part);
+            foreach (var b in bodies)
+            {
+                var local = Pose(b.OptVector("translation"), b.OptVector("rotation"));
+                var shape = b.Enum("shape", "box", "cylinder", "cone", "sphere");
+                Body body;
+                switch (shape)
+                {
+                    case "box":
+                        var size = b.Vector("size", 3, 100, true);
+                        local.TranslateLocal(-size[0] / 2, -size[1] / 2, -size[2] / 2); // box translation is its centre
+                        body = Body.CreateSolidBox(local, new Vector3(size));
+                        break;
+                    case "cylinder":
+                        body = Body.CreateSolidCylinder(local, b.Number("radius", 100, true), b.Number("height", 100, true));
+                        break;
+                    case "cone":
+                        body = Body.CreateSolidCone(local, b.Number("radius", 100, true), b.Number("height", 100, true));
+                        break;
+                    default:
+                        body = Body.CreateSolidSphere(local.Translation,b.Number("radius", 100, true));
+                        break;
+                }
+                part.Bodies.Add(body);
+            }
+            part.Transform.GlobalMatrix = Pose(r.OptVector("translation"), r.OptVector("rotation"));
+            if (color != null) part.Color = Color.FromArgb(color[0], color[1], color[2]);
+            if (r.OptBool("visible") is { } visible) part.Visible = visible;
+            if (!part.HasGeometry) throw new InvalidOperationException("Geometry was not created");
+            ManagedParts[part.UniqueId] = (station, part);
+            return new { stationId = station.UniqueId, objectId = part.UniqueId, name = part.Name, bodies = part.Bodies.Count, saved = false };
+        });
+    }
+
+    private static readonly string[] ImportExtensions = [".step", ".stp", ".sat", ".igs", ".iges", ".x_t", ".jt", ".stl", ".wrl", ".sldprt", ".sldasm"];
+
+    private static async Task<object> ImportGeometry(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "file", "name", "translation", "rotation", "color");
+        RequireEditableStation(station, r.Text("stationId"));
+        var file = Path.GetFullPath(r.Text("file", 400));
+        if (!File.Exists(file) || !ImportExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
+            throw new BadRequestException("File not found or unsupported geometry type");
+        if (!GraphicComponent.CanImport(file)) throw new SceneConflictException("RobotStudio cannot import this file (license or format)");
+        var name = r.OptText("name");
+        if (name != null) RequireUniqueRootName(station, name);
+        var color = r.OptColor("color");
+        var component = await GraphicComponent.ImportAsync(file, new GraphicImportSettings { AsPart = true }, null!);
+        if (!ReferenceEquals(Station.ActiveStation, station)) throw new SceneConflictException("Active station changed during import");
+        if (component.Parent == null) station.GraphicComponents.Add(component);
+        if (name != null) component.Name = name;
+        component.Transform.GlobalMatrix = Pose(r.OptVector("translation"), r.OptVector("rotation"));
+        if (color != null) component.Color = Color.FromArgb(color[0], color[1], color[2]);
+        if (component is Part part) ManagedParts[part.UniqueId] = (station, part);
+        var box = component.GetBoundingBox(true);
+        return new { stationId = station.UniqueId, objectId = component.UniqueId, name = component.Name, type = component.GetType().Name,
+            boundingBox = new { min = new[] { box.min.x, box.min.y, box.min.z }, max = new[] { box.max.x, box.max.y, box.max.z } }, saved = false };
+    }
+
+    // ---------- library components ----------
+
+    private static string ResolveLibrary(string library)
+    {
+        var bin = Path.GetDirectoryName(typeof(Station).Assembly.Location)!;
+        var abbLibrary = Path.GetFullPath(Path.Combine(bin, "..", "ABB Library"));
+        string path = Path.IsPathRooted(library) ? Path.GetFullPath(library) : Path.GetFullPath(Path.Combine(abbLibrary, library));
+        if (!Path.HasExtension(path)) path += ".rslib";
+        if (!File.Exists(path) || !string.Equals(Path.GetExtension(path), ".rslib", StringComparison.OrdinalIgnoreCase))
+            throw new BadRequestException("Library file not found (relative paths resolve under 'ABB Library')");
+        return path;
+    }
+
+    private static async Task<object> AddLibraryComponent(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "library", "name", "parentId", "mountToRobotId", "translation", "rotation", "properties");
+        RequireEditableStation(station, r.Text("stationId"));
+        var path = ResolveLibrary(r.Text("library", 400));
+        var name = r.OptText("name");
+        SmartComponent? parent = r.OptId("parentId") is { } pid ? FindObject<SmartComponent>(station, pid, "Parent Smart Component") : null;
+        Mechanism? robot = r.OptId("mountToRobotId") is { } rid ? FindObject<Mechanism>(station, rid, "Robot") : null;
+        if (name != null && parent == null) RequireUniqueRootName(station, name);
+        if (name != null && parent != null && parent.GraphicComponents.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new SceneConflictException($"Name '{name}' is already used in the parent Smart Component");
+
+        var component = await station.GraphicComponents.AddLibraryComponentAsync(path);
+        if (!ReferenceEquals(Station.ActiveStation, station)) throw new SceneConflictException("Active station changed during library load");
+        if (name != null) component.Name = name;
+        if (parent != null)
+        {
+            station.GraphicComponents.Remove(component);
+            parent.GraphicComponents.Add(component);
+        }
+        if (r.Has("translation") || r.Has("rotation")) component.Transform.GlobalMatrix = Pose(r.OptVector("translation"), r.OptVector("rotation"));
+        bool? mounted = null;
+        if (robot != null) mounted = robot.AttachToFlange(component, true);
+        if (component is SmartComponent smart && r.Has("properties")) ApplyProperties(station, smart, r);
+        return new { stationId = station.UniqueId, objectId = component.UniqueId, name = component.Name, type = component.GetType().Name,
+            library = path, mounted, component = component is SmartComponent sc ? SmartSnapshot(sc) : null, saved = false };
+    }
+
+    // ---------- mechanisms ----------
+
+    private static object CreateMechanism(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "name", "type", "links", "baseLink", "joints", "flanges", "poses", "syncPose", "transitionTime");
+        RequireEditableStation(station, r.Text("stationId"));
+        var name = r.Text("name", 64);
+        RequireUniqueRootName(station, name);
+        var type = r.Enum("type", "device", "tool", "externalAxis") switch
+        {
+            "tool" => MechanismType.Tool, "externalAxis" => MechanismType.ExternalAxis, _ => MechanismType.Other
+        };
+        var links = r.Objects("links", 16, "name", "partId")
+            .Select(l => (Name: l.Text("name", 32), Part: FindObject<GraphicComponent>(station, l.Id("partId"), "Link part"))).ToArray();
+        if (links.Select(l => l.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != links.Length ||
+            links.Select(l => l.Part.UniqueId).Distinct().Count() != links.Length) throw new BadRequestException("Link names and parts must be unique");
+        var baseLink = r.Text("baseLink", 32);
+        if (!links.Any(l => l.Name == baseLink)) throw new BadRequestException("baseLink must name one of the links");
+        var joints = r.Objects("joints", 12, "name", "parent", "child", "axisStart", "axisEnd", "type", "min", "max");
+        var flanges = r.OptObjects("flanges", 4, "name", "link", "translation", "rotation");
+        return InUndoStep("create mechanism", () =>
+        {
+            var builder = new MechanismBuilder(type) { Name = name, ModelName = name };
+            foreach (var (linkName, part) in links) builder.AddLink(linkName, part);
+            builder.BaseLink = baseLink;
+            var jointNames = new List<string>();
+            foreach (var j in joints)
+            {
+                var jointName = j.Text("name", 32);
+                var jointType = j.Enum("type", "rotational", "prismatic") == "rotational" ? JointType.Rotational : JointType.Prismatic;
+                builder.AddJoint(jointName, j.Text("parent", 32), j.Text("child", 32), new Vector3(j.Vector("axisStart")), new Vector3(j.Vector("axisEnd")), jointType, true);
+                builder.SetJointLimit(jointName, j.Number("min"), j.Number("max"));
+                jointNames.Add(jointName);
+            }
+            foreach (var f in flanges)
+                builder.AddFlange(f.Text("name", 32), f.Text("link", 32), Pose(f.OptVector("translation"), f.OptVector("rotation")), false);
+            if (r.Has("syncPose")) builder.SetSyncJointPosition(r.Numbers("syncPose", 12));
+            var mechanism = builder.CompileMechanism() ?? throw new InvalidOperationException("Mechanism compilation failed");
+            if (mechanism.Parent == null) station.GraphicComponents.Add(mechanism);
+            if (r.Has("poses"))
+            {
+                var poses = r.Map("poses", 16).ToDictionary(p => p.Key, p => StrictJson.Vector(p.Value, p.Key, jointNames.Count));
+                mechanism.SetUserDefinedJointPositions(poses);
+                if (r.OptNumber("transitionTime", 600, true) is { } seconds)
+                {
+                    var names = poses.Keys.Append("SyncPose").ToArray();
+                    var times = new Dictionary<string[], double>();
+                    foreach (var from in names) foreach (var to in names) if (from != to) times[[from, to]] = seconds;
+                    mechanism.SetTransitionTimes(times);
+                }
+            }
+            return new { stationId = station.UniqueId, objectId = mechanism.UniqueId, name = mechanism.Name, type = mechanism.MechanismType.ToString(),
+                joints = mechanism.GetJointValues(), poses = mechanism.GetUserDefinedJointPositions().Keys.ToArray(),
+                flanges = mechanism.GetFlanges().Select(f => f.Link?.Name).ToArray(), saved = false };
+        });
+    }
+
+    private static async Task<object> MoveMechanism(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "mechanismId", "pose", "joints");
+        RequireEditableStation(station, r.Text("stationId"));
+        var mechanism = FindObject<Mechanism>(station, r.Id("mechanismId"), "Mechanism");
+        if (r.OptText("pose", 32) is { } pose) await mechanism.MoveToPoseAsync(pose);
+        else if (!mechanism.SetJointValues(r.Numbers("joints", 12))) throw new SceneConflictException("Joint values rejected (limits?)");
+        return new { stationId = station.UniqueId, objectId = mechanism.UniqueId, joints = mechanism.GetJointValues() };
+    }
+
+    // ---------- attachments and object edits ----------
+
+    private static object AttachObject(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "childId", "parentId", "mount", "translation", "rotation");
+        RequireEditableStation(station, r.Text("stationId"));
+        var child = FindObject(station, r.Id("childId"), "Child") as IAttachableChild ?? throw new SceneConflictException("Child cannot be attached");
+        var parentObject = FindObject(station, r.Id("parentId"), "Parent");
+        bool mount = r.OptBool("mount") ?? false;
+        var offset = Pose(r.OptVector("translation"), r.OptVector("rotation"));
+        bool ok = InUndoStep("attach", () => parentObject switch
+        {
+            Mechanism mechanism => mechanism.AttachToFlange(child, mount, offset),
+            IAttachableParent parent => parent.Attach(child, mount, offset),
+            _ => throw new SceneConflictException("Parent cannot hold attachments")
+        });
+        if (!ok) throw new SceneConflictException("Attachment rejected by RobotStudio");
+        return new { stationId = station.UniqueId, childId = ((ProjectObject)child).UniqueId, parentId = parentObject.UniqueId, mount, saved = false };
+    }
+
+    private static object DetachObject(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "childId");
+        RequireEditableStation(station, r.Text("stationId"));
+        var childObject = FindObject(station, r.Id("childId"), "Child");
+        var attachment = station.Attachments.FirstOrDefault(a => a.AttachmentChild?.UniqueId == childObject.UniqueId)
+            ?? throw new SceneConflictException("Object is not attached");
+        bool ok = InUndoStep("detach", () => attachment.AttachmentParent is IAttachableParent parent && childObject is IAttachableChild child && parent.Detach(child));
+        if (!ok) throw new SceneConflictException("Detach rejected by RobotStudio");
+        return new { stationId = station.UniqueId, childId = childObject.UniqueId, saved = false };
+    }
+
+    private static object UpdateObject(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "objectId", "name", "translation", "rotation", "color", "visible");
+        RequireEditableStation(station, r.Text("stationId"));
+        var target = FindObject<GraphicComponent>(station, r.Id("objectId"), "Object");
+        if ((r.Has("translation") || r.Has("rotation")) && target is Mechanism m &&
+            station.VirtualControllers.Any(c => c.MechanicalUnits.Any(u => u.Mechanism?.UniqueId == m.UniqueId)))
+            throw new SceneConflictException("Move controller-mapped mechanisms in RobotStudio so the task frame is updated");
+        var color = r.OptColor("color");
+        var name = r.OptText("name");
+        return InUndoStep("update object", () =>
+        {
+            if (name != null) target.Name = name;
+            if (r.Has("translation") || r.Has("rotation"))
+            {
+                var current = target.Transform.GlobalMatrix;
+                target.Transform.GlobalMatrix = Pose(r.OptVector("translation") ?? [current.t.x, current.t.y, current.t.z],
+                    r.OptVector("rotation") ?? [current.EulerZYX.x, current.EulerZYX.y, current.EulerZYX.z]);
+            }
+            if (color != null) target.Color = Color.FromArgb(color[0], color[1], color[2]);
+            if (r.OptBool("visible") is { } visible) target.Visible = visible;
+            return new { stationId = station.UniqueId, objectId = target.UniqueId, name = target.Name, visible = target.Visible, pose = PoseSnapshot(target), saved = false };
+        });
+    }
+}

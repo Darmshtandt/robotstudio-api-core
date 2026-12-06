@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace RobotStudioApiCore;
 
-internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null);
+internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null, string? ExtensionJson = null);
 
 internal static class SceneRequestParser
 {

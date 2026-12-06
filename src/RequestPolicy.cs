@@ -11,6 +11,7 @@ internal static class RequestPolicy
         if (host != "127.0.0.1:8766" || origin != null) return 403;
         if (!CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(supplied ?? ""), Encoding.UTF8.GetBytes(expected))) return 401;
+        if (ExtensionRoutes.IsExtension(route)) return ExtensionRoutes.Check(method, route);
         if (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/grippers") return method is "GET" or "POST" ? 200 : 405;
         if (route == "/api/parts/primitive") return method == "POST" ? 200 : 405;
         if (route == "/api/station/save") return method == "POST" ? 200 : 405;

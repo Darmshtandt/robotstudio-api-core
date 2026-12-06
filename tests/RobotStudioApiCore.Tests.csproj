@@ -17,4 +17,5 @@
   <ItemGroup><Compile Include="..\src\StationSaveRequest.cs" Link="StationSaveRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\GripperRequest.cs" Link="GripperRequest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\src\PrimitiveRequest.cs" Link="PrimitiveRequest.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\src\ExtensionRequest.cs" Link="ExtensionRequest.cs" /></ItemGroup>
 </Project>

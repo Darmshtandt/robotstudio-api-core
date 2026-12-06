@@ -185,6 +185,7 @@ public static partial class Bridge
                 await Reply(context, 202, new { jobId = simulation.RequestId });
                 return;
             }
+            if (ExtensionRoutes.IsExtension(route)) { await HandleExtension(context, route); return; }
             SceneRequest? scene = null;
             if (request.HttpMethod == "POST" && (route is "/api/targets" or "/api/paths" or "/api/tools" or "/api/station/save" or "/api/grippers" || route.StartsWith("/api/parts/", StringComparison.Ordinal)))
             {
@@ -273,6 +274,11 @@ public static partial class Bridge
                 return;
             }
             if (item.Result!.Task.IsCanceled) return;
+            if (ExtensionRoutes.IsExtension(item.Route))
+            {
+                item.Result.TrySetResult(await RunExtension(item.Route, item.Scene?.ExtensionJson));
+                return;
+            }
             if (item.Route == "/api/station/create-test")
             {
                 if (Project.OpenProjects.Count != 0 || Project.ActiveProject != null || Simulator.State.ToString() is not ("Init" or "Ready" or "Stopped"))
