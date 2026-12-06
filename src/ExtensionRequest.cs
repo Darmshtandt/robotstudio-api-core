@@ -33,6 +33,7 @@ internal static class ExtensionRoutes
         ["/api/connections"] = ["POST"],
         ["/api/bindings"] = ["POST"],
         ["/api/signals/set"] = ["POST"],
+        ["/api/robots/reach"] = ["POST"],
     };
 
     internal static bool IsExtension(string route) => Methods.ContainsKey(route);

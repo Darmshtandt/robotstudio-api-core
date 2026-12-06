@@ -12,3 +12,23 @@ All bodies are `application/json` with `stationId`; IDs are station object GUIDs
 | `POST /api/objects/detach` | `childId, keepPosition?(default true)` | RobotStudio restores the attach-time pose; by default the child stays where it is. |
 
 500 responses carry `at`: the failing method chain (names only, no paths).
+
+## Reachability and collision check
+
+`POST /api/robots/reach` — nothing is created in the station; the robot is put back where it was unless `keepAt` names a target.
+
+| Field | Meaning |
+|---|---|
+| `robotId` | Robot mapped to exactly one motion task |
+| `tool?`, `workObject?` | Names of task data (default: the task's active tool / work object) |
+| `targets[]` (≤ 64) | `{name, position[m], quaternion[q1..q4 as in RAPID], cfg?[cf1,cf4,cf6,cfx]}` in the work object, or `{name, joints[deg]}` (jointtarget) |
+| `collisionIds?[]` | Objects to check against at each solution (e.g. positioner, containers) |
+| `robotSideIds?[]` | Objects moving with the robot to include besides the robot itself (tool bodies attached to the flange) |
+| `nearMiss?` | m, default 0.005 |
+| `keepAt?` | Leave the robot at this target's solution (for a screenshot) |
+
+Per target: `canReach` (SDK `CanReachAsync`), `reachable` (a solution exists; with `cfg`, one matching cf1/cf4/cf6), `configurations` (all solutions),
+`cfg` and `jointsDeg` of the chosen solution (with `cfg`: the matching one; without: the one nearest the previous target's solution, so a
+sequence of targets is solved like a path), `tcp`/`tcpQuaternion` in the work object, `tcpWorld`, `collisions[]`
+(`robotSide, robotPart, other, otherPart, type: Collision|NearMiss, distance`), `minDistance` and `closest` pair.
+Only the target poses are checked: to check a motion, send interpolated targets (linear positions for MoveL, joint values for MoveJ).
