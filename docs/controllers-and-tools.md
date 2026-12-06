@@ -32,3 +32,10 @@ Per target: `canReach` (SDK `CanReachAsync`), `reachable` (a solution exists; wi
 sequence of targets is solved like a path), `tcp`/`tcpQuaternion` in the work object, `tcpWorld`, `collisions[]`
 (`robotSide, robotPart, other, otherPart, type: Collision|NearMiss, distance`), `minDistance` and `closest` pair.
 Only the target poses are checked: to check a motion, send interpolated targets (linear positions for MoveL, joint values for MoveJ).
+
+## Controller configuration and I/O signals
+
+| Route | Body / query | Notes |
+|---|---|---|
+| `POST /api/controllers/config` | `controllerId, file` (absolute local `.cfg`), `mode?: add\|replace\|resetAndAdd` (default add) | Copies the file to the controller HOME as `api_<name>.cfg` and loads it (Configuration → Load Parameters) under the default user with CFG mastership. RAPID must be stopped. Takes effect after `controllers/restart` (warm). The file header must match the RobotWare version (RW 6: `EIO:CFG_1.0:6:1::`). A virtual controller does not resolve `HOME:/x`; the full HOME path is used. |
+| `GET /api/controllers/signals?controllerId=` | | All I/O signals: `name, type, value, unit` (user signals without a device have `unit: ""`). |
