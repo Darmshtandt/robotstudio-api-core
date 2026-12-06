@@ -39,3 +39,16 @@ Only the target poses are checked: to check a motion, send interpolated targets 
 |---|---|---|
 | `POST /api/controllers/config` | `controllerId, file` (absolute local `.cfg`), `mode?: add\|replace\|resetAndAdd` (default add) | Copies the file to the controller HOME as `api_<name>.cfg` and loads it (Configuration → Load Parameters) under the default user with CFG mastership. RAPID must be stopped. Takes effect after `controllers/restart` (warm). The file header must match the RobotWare version (RW 6: `EIO:CFG_1.0:6:1::`). A virtual controller does not resolve `HOME:/x`; the full HOME path is used. |
 | `GET /api/controllers/signals?controllerId=` | | All I/O signals: `name, type, value, unit` (user signals without a device have `unit: ""`). |
+
+## Removing station logic
+
+| Route | Body | Notes |
+|---|---|---|
+| `POST /api/connections/delete` | `ownerId?, sourceId, sourceSignal, targetId, targetSignal` | Same fields as `POST connections`; no `ownerId` = Station Logic. |
+| `POST /api/bindings/delete` | `ownerId?, sourceId, sourceProperty, targetId, targetProperty` | Same fields as `POST bindings`. |
+| `POST /api/objects/delete` | `objectId` | Now also children of a Smart Component; the owner's connections and bindings that use the child are removed with it. |
+
+Smart Component notes (RobotStudio 2026): `PoseMover.Pose` is a pose index (for a mechanism with poses Pose_0, Pose_180 created by
+`POST mechanisms`: 0/1 = home/sync, 2 = Pose_0, 3 = Pose_180); PoseMover pulses `Executed` only while the simulation runs.
+PlaneSensor detects surface intersections: a plane lying entirely inside a solid senses nothing. An Attacher does not re-attach a
+child that is still attached elsewhere — detach first. Highlighter colouring is not visible in `GET screenshot`.

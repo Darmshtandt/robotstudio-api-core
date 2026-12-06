@@ -31,6 +31,8 @@ internal static class ExtensionRoutes
         ["/api/smartcomponents/properties"] = ["POST"],
         ["/api/smartcomponents/signals"] = ["POST"],
         ["/api/connections"] = ["POST"],
+        ["/api/connections/delete"] = ["POST"],
+        ["/api/bindings/delete"] = ["POST"],
         ["/api/bindings"] = ["POST"],
         ["/api/signals/set"] = ["POST"],
         ["/api/robots/reach"] = ["POST"],

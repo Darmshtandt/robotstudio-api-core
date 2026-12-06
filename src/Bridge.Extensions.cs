@@ -112,6 +112,8 @@ public static partial class Bridge
             "/api/smartcomponents/properties" => SetSmartProperties(station, json),
             "/api/smartcomponents/signals" => AddSmartSignals(station, json),
             "/api/connections" => AddConnection(station, json),
+            "/api/connections/delete" => DeleteConnection(station, json),
+            "/api/bindings/delete" => DeleteBinding(station, json),
             "/api/bindings" => AddBinding(station, json),
             "/api/signals/set" => SetSignal(station, json),
             "/api/robots/reach" => await CheckReach(station, json),
@@ -503,14 +505,23 @@ public static partial class Bridge
         var r = StrictJson.Parse(json, "stationId", "objectId");
         RequireEditableStation(station, r.Text("stationId"));
         var component = FindObject<GraphicComponent>(station, r.Id("objectId"), "Object");
-        if (!ReferenceEquals(component.Parent, station)) throw new SceneConflictException("Only top-level station objects can be deleted");
+        // Top-level objects, or children of a Smart Component (its I/O connections and bindings that
+        // reference the child are removed with it).
+        var owner = component.Parent as SmartComponent;
+        if (!ReferenceEquals(component.Parent, station) && owner == null)
+            throw new SceneConflictException("Only top-level station objects or Smart Component children can be deleted");
         var name = component.Name;
         bool ok = InUndoStep("delete object", () =>
         {
             foreach (var a in station.Attachments.Where(a => a.AttachmentChild?.UniqueId == component.UniqueId ||
                          a.AttachmentParent?.UniqueId == component.UniqueId).ToArray())
                 station.Attachments.Remove(a);
-            return station.GraphicComponents.Remove(component);
+            if (owner == null) return station.GraphicComponents.Remove(component);
+            foreach (var c in owner.Connections.Where(c => ReferenceEquals(c.SourceObject, component) || ReferenceEquals(c.TargetObject, component)).ToArray())
+                owner.Connections.Remove(c);
+            foreach (var b in owner.Bindings.Where(b => ReferenceEquals(b.SourceObject, component) || ReferenceEquals(b.TargetObject, component)).ToArray())
+                owner.Bindings.Remove(b);
+            return owner.GraphicComponents.Remove(component);
         });
         if (!ok) throw new SceneConflictException("Delete rejected by RobotStudio");
         return new { stationId = station.UniqueId, objectId = r.Id("objectId"), name, deleted = true, saved = false };

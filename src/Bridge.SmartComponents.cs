@@ -185,4 +185,40 @@ public static partial class Bridge
         }
         return new { stationId = station.UniqueId, objectId = owner.UniqueId, signal = signal.Name, value = SmartValue(signal.Value) };
     }
+
+    // POST /api/connections/delete and /api/bindings/delete: remove one I/O connection / property binding
+    // (same fields as when it was added; ownerId omitted = Station Logic).
+    private static object DeleteConnection(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "ownerId", "sourceId", "sourceSignal", "targetId", "targetSignal");
+        RequireEditableStation(station, r.Text("stationId"));
+        var owner = r.OptId("ownerId") is { } oid ? FindObject(station, oid, "Owner") : station;
+        var connections = (owner as IHasIOConnections)?.Connections ?? throw new SceneConflictException("Owner cannot hold I/O connections");
+        var source = FindObject(station, r.Id("sourceId"), "Source");
+        var target = FindObject(station, r.Id("targetId"), "Target");
+        var sourceSignal = r.Text("sourceSignal", 64);
+        var targetSignal = r.Text("targetSignal", 64);
+        var found = connections.Where(c => ReferenceEquals(c.SourceObject, source) && c.SourceSignal == sourceSignal &&
+            ReferenceEquals(c.TargetObject, target) && c.TargetSignal == targetSignal).ToArray();
+        if (found.Length == 0) throw new SceneConflictException("Connection not found");
+        InUndoStep("delete I/O connection", () => { foreach (var c in found) connections.Remove(c); return 0; });
+        return new { stationId = station.UniqueId, ownerId = owner.UniqueId, deleted = found.Length, saved = false };
+    }
+
+    private static object DeleteBinding(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "ownerId", "sourceId", "sourceProperty", "targetId", "targetProperty");
+        RequireEditableStation(station, r.Text("stationId"));
+        var owner = r.OptId("ownerId") is { } oid ? FindObject(station, oid, "Owner") : station;
+        var bindings = (owner as IHasPropertyBindings)?.Bindings ?? throw new SceneConflictException("Owner cannot hold property bindings");
+        var source = FindObject(station, r.Id("sourceId"), "Source");
+        var target = FindObject(station, r.Id("targetId"), "Target");
+        var sp = r.Text("sourceProperty", 64);
+        var tp = r.Text("targetProperty", 64);
+        var found = bindings.Where(b => ReferenceEquals(b.SourceObject, source) && b.SourceProperty == sp &&
+            ReferenceEquals(b.TargetObject, target) && b.TargetProperty == tp).ToArray();
+        if (found.Length == 0) throw new SceneConflictException("Binding not found");
+        InUndoStep("delete property binding", () => { foreach (var b in found) bindings.Remove(b); return 0; });
+        return new { stationId = station.UniqueId, ownerId = owner.UniqueId, deleted = found.Length, saved = false };
+    }
 }
