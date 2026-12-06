@@ -52,3 +52,10 @@ Smart Component notes (RobotStudio 2026): `PoseMover.Pose` is a pose index (for 
 `POST mechanisms`: 0/1 = home/sync, 2 = Pose_0, 3 = Pose_180); PoseMover pulses `Executed` only while the simulation runs.
 PlaneSensor detects surface intersections: a plane lying entirely inside a solid senses nothing. An Attacher does not re-attach a
 child that is still attached elsewhere — detach first. Highlighter colouring is not visible in `GET screenshot`.
+
+## RAPID in station controllers
+
+| Route | Body / query | Notes |
+|---|---|---|
+| `GET /api/controllers/rapid?controllerId=` | | Tasks: execution status, modules (name, attributes), program pointer. |
+| `POST /api/controllers/rapid/load` | `controllerId, file` (absolute `.mod/.modx/.sys/.sysx`), `taskName?` (default T_ROB1), `deleteModules?[]` | Copies the file to HOME as `api_<name>`, deletes the named modules, loads with Replace under RAPID mastership, runs CheckProgram (`programErrors`), resets PP to main when there are none. RAPID must be stopped. **The file must be ASCII**: a UTF-8 file with diacritics makes `LoadModuleFromFile` return false (409 "Module was not loaded"). |

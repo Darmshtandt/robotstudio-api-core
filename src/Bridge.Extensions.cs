@@ -119,6 +119,8 @@ public static partial class Bridge
             "/api/robots/reach" => await CheckReach(station, json),
             "/api/controllers/config" => await LoadControllerConfig(station, json),
             "/api/controllers/signals" => ReadControllerSignals(station, json),
+            "/api/controllers/rapid" => ReadControllerRapid(station, json),
+            "/api/controllers/rapid/load" => await LoadRapidModule(station, json),
             _ => throw new BadRequestException("Unknown route")
         };
     }
