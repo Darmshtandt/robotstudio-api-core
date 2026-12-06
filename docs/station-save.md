@@ -1,6 +1,6 @@
 # Save the current station
 
-`POST /api/station/save` persists the active station model to its existing `.rsstn`
+`POST /api/station/save` persists the active station model to its existing `.rsstn` (or `.rsstnx` inside a RobotStudio 2026 project)
 file using public ABB `Project.Save()`. This is a disk write, not an Undo step.
 It does not save/export controller RAPID or create a controller backup.
 

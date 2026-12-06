@@ -8,9 +8,11 @@ public static partial class Bridge
     {
         RequireEditableStation(station, request.StationId);
         var file = station.FileInfo;
+        // .rsstnx = station inside a RobotStudio 2026 project (Polohovadlo.rsproj\Station\*.rsstnx).
+        var extension = System.IO.Path.GetExtension(file?.FullName ?? "");
         if (file == null || !string.Equals(file.FullName, request.ExpectedStationFile, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(System.IO.Path.GetExtension(file.FullName), ".rsstn", StringComparison.OrdinalIgnoreCase))
-            throw new SceneConflictException("Expected the current .rsstn file; refresh status. Save As is not supported");
+            !(string.Equals(extension, ".rsstn", StringComparison.OrdinalIgnoreCase) || string.Equals(extension, ".rsstnx", StringComparison.OrdinalIgnoreCase)))
+            throw new SceneConflictException("Expected the current .rsstn/.rsstnx file; refresh status. Save As is not supported");
         file.Refresh();
         if (!file.Exists || file.IsReadOnly)
             throw new SceneConflictException("Current station file must exist and be writable");

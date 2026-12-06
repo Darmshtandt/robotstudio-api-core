@@ -76,7 +76,14 @@ public static partial class Bridge
         catch (SceneConflictException ex)
         { await Reply(context, 409, new { error = ex.Message }); }
         catch (Exception ex)
-        { await Reply(context, 500, new { error = "Operation failed; inspect actual state before retry", detail = ex.GetType().Name + ": " + ex.Message }); }
+        { await Reply(context, 500, new { error = "Operation failed; inspect actual state before retry", detail = ex.GetType().Name + ": " + ex.Message, at = FailurePoint(ex) }); }
+    }
+
+    // Method names only (no file paths), so a 500 says where it failed without leaking machine details.
+    private static string FailurePoint(Exception ex)
+    {
+        var frames = new System.Diagnostics.StackTrace(ex, false).GetFrames();
+        return string.Join(" <- ", frames.Take(4).Select(f => f.GetMethod() is { } m ? m.DeclaringType?.Name + "." + m.Name : "?"));
     }
 
     private static async Task<object> RunExtension(string route, string? json)
@@ -177,25 +184,37 @@ public static partial class Bridge
     {
         var r = StrictJson.Parse(json, "stationId", "lookAt", "lookFrom", "viewAll", "objectId");
         if (r.Text("stationId") != station.UniqueId) throw new SceneConflictException("Active station changed; refresh status");
-        var view = ActiveView();
-        if (r.OptBool("viewAll") == true) view.ViewAll(0);
-        else if (r.OptId("objectId") is { } id)
+        // Prefer the 3D view that shows this station; GraphicControl.ViewAll and a null Camera
+        // on the main view both threw NullReferenceException in RobotStudio 2026, so the
+        // camera is always built here and pushed with SyncCamera.
+        var view = GraphicControl.GetAllGraphicControls().FirstOrDefault(g => ReferenceEquals(g.RootObject, station)) ?? ActiveView();
+        Vector3 at, from;
+        if (r.OptBool("viewAll") == true || r.OptId("objectId") != null)
         {
-            var target = FindObject<GraphicComponent>(station, id, "Object");
-            var box = target.GetBoundingBox(true);
-            var center = new Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
-            double size = Math.Max(0.2, Math.Sqrt(Math.Pow(box.max.x - box.min.x, 2) + Math.Pow(box.max.y - box.min.y, 2) + Math.Pow(box.max.z - box.min.z, 2)));
-            view.Camera.SetView(center, new Vector3(center.x + size, center.y + size, center.z + size * 0.8), new Vector3(0, 0, 1));
+            var boxes = r.OptId("objectId") is { } id
+                ? new[] { FindObject<GraphicComponent>(station, id, "Object").GetBoundingBox(true) }
+                : station.GraphicComponents.Where(c => c.Visible).Select(c => c.GetBoundingBox(true))
+                    .Where(b => b.max.x >= b.min.x).ToArray();
+            if (boxes.Length == 0) { at = new Vector3(0, 0, 0.5); from = new Vector3(4, -4, 3); }
+            else
+            {
+                double minX = boxes.Min(b => b.min.x), minY = boxes.Min(b => b.min.y), minZ = boxes.Min(b => b.min.z);
+                double maxX = boxes.Max(b => b.max.x), maxY = boxes.Max(b => b.max.y), maxZ = boxes.Max(b => b.max.z);
+                at = new Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+                double size = Math.Max(0.3, Math.Sqrt(Math.Pow(maxX - minX, 2) + Math.Pow(maxY - minY, 2) + Math.Pow(maxZ - minZ, 2)));
+                from = new Vector3(at.x + size * 1.4, at.y - size * 1.7, at.z + size * 1.2);
+            }
         }
         else
         {
-            var at = r.Vector("lookAt");
-            var from = r.Vector("lookFrom");
-            view.Camera.SetView(new Vector3(at), new Vector3(from), new Vector3(0, 0, 1));
+            at = new Vector3(r.Vector("lookAt"));
+            from = new Vector3(r.Vector("lookFrom"));
         }
+        var camera = new Camera();
+        camera.SetView(at, from, new Vector3(0, 0, 1));
+        view.SyncCamera(camera, true, 0);
         view.Invalidate();
-        var c = view.Camera;
-        return new { lookAt = new[] { c.LookAt.x, c.LookAt.y, c.LookAt.z }, lookFrom = new[] { c.LookFrom.x, c.LookFrom.y, c.LookFrom.z } };
+        return new { lookAt = new[] { at.x, at.y, at.z }, lookFrom = new[] { from.x, from.y, from.z } };
     }
 
     // ---------- geometry ----------
@@ -400,14 +419,24 @@ public static partial class Bridge
 
     private static object DetachObject(Station station, string json)
     {
-        var r = StrictJson.Parse(json, "stationId", "childId");
+        var r = StrictJson.Parse(json, "stationId", "childId", "keepPosition");
         RequireEditableStation(station, r.Text("stationId"));
         var childObject = FindObject(station, r.Id("childId"), "Child");
         var attachment = station.Attachments.FirstOrDefault(a => a.AttachmentChild?.UniqueId == childObject.UniqueId)
             ?? throw new SceneConflictException("Object is not attached");
-        bool ok = InUndoStep("detach", () => attachment.AttachmentParent is IAttachableParent parent && childObject is IAttachableChild child && parent.Detach(child));
+        // RobotStudio's Detach restores the pose the child had when it was attached; by default
+        // keep it where it is now (what the GUI shows), keepPosition:false restores the old pose.
+        bool keep = r.OptBool("keepPosition") ?? true;
+        var component = childObject as GraphicComponent;
+        var before = component?.Transform.GlobalMatrix;
+        bool ok = InUndoStep("detach", () =>
+        {
+            if (!(attachment.AttachmentParent is IAttachableParent parent && childObject is IAttachableChild child && parent.Detach(child))) return false;
+            if (keep && component != null && before is { } m) component.Transform.GlobalMatrix = m;
+            return true;
+        });
         if (!ok) throw new SceneConflictException("Detach rejected by RobotStudio");
-        return new { stationId = station.UniqueId, childId = childObject.UniqueId, saved = false };
+        return new { stationId = station.UniqueId, childId = childObject.UniqueId, pose = component == null ? null : PoseSnapshot(component), saved = false };
     }
 
     private static object UpdateObject(Station station, string json)
