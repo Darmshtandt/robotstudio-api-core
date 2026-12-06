@@ -99,6 +99,11 @@ public static partial class Bridge
             "/api/geometry/import" => await ImportGeometry(station, json),
             "/api/library/components" => await AddLibraryComponent(station, json),
             "/api/mechanisms" => CreateMechanism(station, json),
+            "/api/tools/from-component" => CreateToolFromComponent(station, json),
+            "/api/controllers/panel" => await SetControllerPanel(station, json),
+            "/api/controllers/restart" => await RestartController(station, json),
+            "/api/controllers/taskframe" => SetTaskFrame(station, json),
+            "/api/objects/delete" => DeleteObject(station, json),
             "/api/mechanisms/pose" => await MoveMechanism(station, json),
             "/api/objects/attach" => AttachObject(station, json),
             "/api/objects/detach" => DetachObject(station, json),
@@ -330,6 +335,55 @@ public static partial class Bridge
             library = path, mounted, component = component is SmartComponent sc ? SmartSnapshot(sc) : null, saved = false };
     }
 
+    // ---------- tooldata from a mounted library tool ----------
+
+    // What the GUI does on "mount + update tooldata": copy the tool component's ToolDataInfo
+    // (TCP relative to the flange, CoG, inertia) into the robot task as RsToolData.
+    // The SDK's ToolDataInfo has no mass, so it is given in the request.
+    private static object CreateToolFromComponent(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "componentId", "robotId", "taskId", "name", "toolData", "mass", "synchronize");
+        RequireEditableStation(station, r.Text("stationId"));
+        var task = FindRobotTask(station, r.Id("robotId"), r.Id("taskId"));
+        var component = FindObject<Mechanism>(station, r.Id("componentId"), "Tool component");
+        var infos = component.GetToolDataInfo();
+        if (infos.Length == 0) throw new SceneConflictException("Component has no tool data");
+        var wanted = r.OptText("toolData");
+        var matches = infos.Where(i => wanted == null || string.Equals(i.Name, wanted, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length != 1)
+            throw new SceneConflictException("Choose toolData: " + string.Join(", ", infos.Select(i => i.Name)));
+        var info = matches[0];
+
+        var flanges = task.Mechanism.GetFlanges();
+        var robotIds = flanges.Select(f => f.Link.UniqueId).Append(task.Mechanism.UniqueId)
+            .Concat(station.GetAllObjects().Where(o => ReferenceEquals(o.Parent, task.Mechanism)).Select(o => o.UniqueId)).ToHashSet();
+        if (!station.Attachments.Any(a => a.AttachmentChild?.UniqueId == component.UniqueId &&
+                a.AttachmentParent != null && robotIds.Contains(a.AttachmentParent.UniqueId)))
+            throw new SceneConflictException("Tool component is not mounted on this robot's flange");
+
+        var name = r.OptText("name") ?? info.Name;
+        if (!task.IsValidRapidNameInTaskScope(name) ||
+            task.DataDeclarations.Any(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) ||
+            TaskTools(task).Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new SceneConflictException("Tool name is invalid or already used in the task");
+        double mass = r.OptNumber("mass") ?? 1.0;
+        if (mass <= 0 || mass > 100) throw new BadRequestException("mass must be in (0, 100] kg");
+        RequireStoppedController(task);
+
+        return InUndoStep("create tooldata from component", () =>
+        {
+            var tool = new RsToolData { Name = name, RobotHold = true, Synchronize = r.OptBool("synchronize") ?? true, Visible = true, ShowName = true };
+            tool.Frame.Matrix = info.ToolFrame;
+            tool.LoadData = new RsLoadData(mass, info.CenterOfGravity, info.AxesOfMoment, info.Inertia);
+            task.DataDeclarations.Add(tool);
+            tool.Attributes.Add(ToolBodyKey, component.UniqueId);
+            var flange = flanges[0].Link.Transform.GlobalMatrix;
+            var tcpWorld = flange.Multiply(info.ToolFrame);
+            return new { stationId = station.UniqueId, toolData = infos.Select(i => i.Name).ToArray(),
+                tool = ToolSnapshot(station, task, tool), tcpWorld = new[] { tcpWorld.t.x, tcpWorld.t.y, tcpWorld.t.z }, saved = false };
+        });
+    }
+
     // ---------- mechanisms ----------
 
     private static object CreateMechanism(Station station, string json)
@@ -437,6 +491,26 @@ public static partial class Bridge
         });
         if (!ok) throw new SceneConflictException("Detach rejected by RobotStudio");
         return new { stationId = station.UniqueId, childId = childObject.UniqueId, pose = component == null ? null : PoseSnapshot(component), saved = false };
+    }
+
+    // Removes a top-level station object (part, mechanism, Smart Component) in one undo step.
+    // Attachments to and from it are removed with it.
+    private static object DeleteObject(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "objectId");
+        RequireEditableStation(station, r.Text("stationId"));
+        var component = FindObject<GraphicComponent>(station, r.Id("objectId"), "Object");
+        if (!ReferenceEquals(component.Parent, station)) throw new SceneConflictException("Only top-level station objects can be deleted");
+        var name = component.Name;
+        bool ok = InUndoStep("delete object", () =>
+        {
+            foreach (var a in station.Attachments.Where(a => a.AttachmentChild?.UniqueId == component.UniqueId ||
+                         a.AttachmentParent?.UniqueId == component.UniqueId).ToArray())
+                station.Attachments.Remove(a);
+            return station.GraphicComponents.Remove(component);
+        });
+        if (!ok) throw new SceneConflictException("Delete rejected by RobotStudio");
+        return new { stationId = station.UniqueId, objectId = r.Id("objectId"), name, deleted = true, saved = false };
     }
 
     private static object UpdateObject(Station station, string json)

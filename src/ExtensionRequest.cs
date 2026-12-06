@@ -19,6 +19,11 @@ internal static class ExtensionRoutes
         ["/api/library/components"] = ["POST"],
         ["/api/mechanisms"] = ["POST"],
         ["/api/mechanisms/pose"] = ["POST"],
+        ["/api/tools/from-component"] = ["POST"],
+        ["/api/controllers/panel"] = ["POST"],
+        ["/api/controllers/restart"] = ["POST"],
+        ["/api/controllers/taskframe"] = ["POST"],
+        ["/api/objects/delete"] = ["POST"],
         ["/api/objects/attach"] = ["POST"],
         ["/api/objects/detach"] = ["POST"],
         ["/api/objects/update"] = ["POST"],
@@ -145,6 +150,13 @@ internal sealed class StrictJson
         if (entries.Length > maxCount || entries.Select(e => e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Length)
             throw new FormatException($"Invalid {name}");
         return entries;
+    }
+
+    internal Guid[] Ids(string name, int maxCount)
+    {
+        var item = Get(name);
+        if (item.ValueKind != JsonValueKind.Array || item.GetArrayLength() == 0 || item.GetArrayLength() > maxCount) throw new FormatException($"Invalid {name}");
+        return item.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String && Guid.TryParse(e.GetString(), out var g) ? g : throw new FormatException($"Invalid {name}")).ToArray();
     }
 
     internal string Enum(string name, params string[] values)
