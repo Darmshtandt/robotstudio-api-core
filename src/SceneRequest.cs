@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace RobotStudioApiCore;
 
-internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null);
+internal sealed record SceneRequest(string StationId, string? ObjectId, string? Name, double[]? Size, double[]? Translation, double[]? Rotation, string? WorkObject = null, PathRequest? Path = null, ToolRequest? Tool = null, StationSaveRequest? Save = null, GripperRequest? Gripper = null, PrimitiveRequest? Primitive = null);
 
 internal static class SceneRequestParser
 {
@@ -12,6 +12,7 @@ internal static class SceneRequestParser
         if (route == "/api/tools") return new SceneRequest("", null, null, null, null, null, Tool: ToolRequest.Parse(json));
         if (route == "/api/station/save") return new SceneRequest("", null, null, null, null, null, Save: StationSaveRequest.Parse(json));
         if (route == "/api/grippers") return new SceneRequest("", null, null, null, null, null, Gripper: GripperRequest.Parse(json));
+        if (route == "/api/parts/primitive") return new SceneRequest("", null, null, null, null, null, Primitive: PrimitiveRequest.Parse(json));
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw new FormatException("Expected a JSON object");

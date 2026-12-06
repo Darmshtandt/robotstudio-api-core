@@ -327,6 +327,12 @@ public static partial class Bridge
                 if (station == null) throw new NoActiveStationException();
                 item.Result.TrySetResult(ReadControllerStates(station));
             }
+            else if (item.Route == "/api/parts/primitive")
+            {
+                if (station == null) throw new NoActiveStationException();
+                if (item.Scene?.Primitive is not { } primitive) throw new InvalidOperationException("Missing primitive request");
+                item.Result.TrySetResult(CreatePrimitive(station, primitive));
+            }
             else if (item.Route == "/api/grippers")
             {
                 if (station == null) throw new NoActiveStationException();

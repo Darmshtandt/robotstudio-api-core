@@ -287,3 +287,26 @@ foreach (var method in new[] { "GET", "POST", "DELETE" })
 if (RequestPolicy.Check("POST", "/api/grippers", "127.0.0.1:8766", null, null, token) != 401)
     throw new Exception("Gripper authentication failed");
 Console.WriteLine($"Passed gripper mapping with/without product, {badGrippers.Length} invalid requests and route/auth policy.");
+
+var primitiveBox = """
+{"stationId":"station","name":"Product","shape":"box","translation":[1,0,0],"rotation":[0,0,0],"size":[0.05,0.05,0.05]}
+""";
+var primitiveCylinder = primitiveBox.Replace("\"box\"", "\"cylinder\"").Replace("\"size\":[0.05,0.05,0.05]", "\"radius\":0.025,\"height\":0.05");
+var primitiveSphere = primitiveBox.Replace("\"box\"", "\"sphere\"").Replace("\"size\":[0.05,0.05,0.05]", "\"radius\":0.025");
+if (SceneRequestParser.Parse("/api/parts/primitive", primitiveBox).Primitive?.Size?[0] != 0.05 ||
+    PrimitiveRequest.Parse(primitiveCylinder).Height != 0.05 || PrimitiveRequest.Parse(primitiveSphere).Radius != 0.025)
+    throw new Exception("Primitive shape mapping failed");
+var invalidPrimitives = new[] { "{}", "[]", primitiveBox.Replace("box", "cone"), primitiveBox.Replace("0.05,0.05,0.05", "0,0.05,0.05"),
+    primitiveBox.Replace("[1,0,0]", "[1e999,0,0]"), primitiveBox.Replace("\"size\":[0.05,0.05,0.05]", "\"size\":null"),
+    primitiveBox.Replace("\"name\":", "\"name\":\"Duplicate\",\"name\":"), primitiveBox.Replace("box", "sphere"),
+    primitiveCylinder.Replace("\"height\":0.05", "\"height\":101"), primitiveSphere.Replace("0.025", "-1") };
+foreach (var bad in invalidPrimitives) {
+    try { PrimitiveRequest.Parse(bad); throw new Exception("Invalid primitive accepted"); }
+    catch (FormatException) { }
+}
+foreach (var method in new[] { "GET", "POST", "DELETE" })
+    if (RequestPolicy.Check(method, "/api/parts/primitive", "127.0.0.1:8766", null, token, token) != (method == "POST" ? 200 : 405))
+        throw new Exception("Primitive route policy failed");
+if (RequestPolicy.Check("POST", "/api/parts/primitive", "127.0.0.1:8766", null, null, token) != 401)
+    throw new Exception("Primitive auth policy failed");
+Console.WriteLine($"Passed three primitive shapes, {invalidPrimitives.Length} invalid requests and route/auth policy.");

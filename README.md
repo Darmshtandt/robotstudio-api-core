@@ -159,6 +159,13 @@ Attacher, Detacher and LogicGate components, associated with an API-created tool
 This phase exposes configuration only, without executing grip/release or writing
 controller signals. See the [API contract](docs/grippers.md).
 
+## Primitive geometry
+
+`POST /api/parts/primitive` creates a box, cylinder or sphere as a new root Part.
+Creation is available with virtual controllers when RAPID is confirmed stopped
+and motors off. Dimensions use metres; pose uses World metres/radians.
+See the [API contract](docs/primitives.md).
+
 ## Contributing
 
 Please open an issue to discuss substantive changes before submitting a pull request. Run the offline tests before submitting. A full add-in build requires a compatible local ABB installation; the CI workflow only runs offline tests and does not validate the add-in or RobotStudio integration.
