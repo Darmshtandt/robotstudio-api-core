@@ -91,6 +91,7 @@ public static partial class Bridge
         if (route == "/api/screenshot") return Screenshot(json);
         var station = Station.ActiveStation ?? throw new NoActiveStationException();
         if (route == "/api/smartcomponents" && json == null) return ReadSmartComponents(station);
+        if (route == "/api/simulation/setup" && json == null) return ReadSimulationSetup(station);
         if (json == null) throw new BadRequestException("Missing body");
         return route switch
         {
@@ -121,6 +122,8 @@ public static partial class Bridge
             "/api/controllers/signals" => ReadControllerSignals(station, json),
             "/api/controllers/rapid" => ReadControllerRapid(station, json),
             "/api/controllers/rapid/load" => await LoadRapidModule(station, json),
+            "/api/controllers/eventlog" => ReadControllerEventLog(station, json),
+            "/api/simulation/setup" => SetSimulationSetup(station, json),
             _ => throw new BadRequestException("Unknown route")
         };
     }
