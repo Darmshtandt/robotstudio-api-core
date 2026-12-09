@@ -42,6 +42,7 @@ internal static class ExtensionRoutes
         ["/api/controllers/rapid/load"] = ["POST"],
         ["/api/controllers/eventlog"] = ["GET"],
         ["/api/simulation/setup"] = ["GET", "POST"],
+        ["/api/station/packandgo"] = ["POST"],
     };
 
     internal static bool IsExtension(string route) => Methods.ContainsKey(route);

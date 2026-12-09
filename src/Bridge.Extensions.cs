@@ -124,6 +124,7 @@ public static partial class Bridge
             "/api/controllers/rapid/load" => await LoadRapidModule(station, json),
             "/api/controllers/eventlog" => ReadControllerEventLog(station, json),
             "/api/simulation/setup" => SetSimulationSetup(station, json),
+            "/api/station/packandgo" => PackAndGo(station, json),
             _ => throw new BadRequestException("Unknown route")
         };
     }

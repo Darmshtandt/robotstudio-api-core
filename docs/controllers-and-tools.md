@@ -67,3 +67,9 @@ child that is still attached elsewhere — detach first. Highlighter colouring i
 | `GET /api/simulation/setup` | — | Active simulation configuration per controller: `autoStartProgram`, `autoStopSimulation`, `runMode`, and per task `active`, `entryPoint`, `runMode`. |
 | `POST /api/simulation/setup` | `stationId, controllerId, taskName?` (default T_ROB1), `active?, entryPoint?, autoStartProgram?` | Undo step, `saved:false`. At least one value must be given. |
 | `GET /api/controllers/eventlog?controllerId=&count=` | `count` 1..200 (default 30) | Newest messages of the Common category (sequence, number, type, timestamp, title, body XML). First place to look when RAPID does not start in a simulation (e.g. 50xxx "Undefined Load" for tooldata with cog [0,0,0]). |
+
+## Pack and Go
+
+| Route | Body | Notes |
+|---|---|---|
+| `POST /api/station/packandgo` | `stationId, file` (absolute `.rspag`, folder must exist), `overwrite?`, `abbLibraries?` (`doNotPack` default \| `copy`), `includeExternalMedia?` (default false) | Station must be saved (`stationDirty:false`) and the simulator inactive. Calls RobotStudio's internal `ApiServices.PackAndGo` inside an undo step (without one it fails at the end with "DeltaState not open"): user libraries copied, controller backups created, no password. Returns `success`, `reason` (`PackAndGoFailureReason`), `bytes` and the progress log. Everything in the project folder is packed, so keep stray files out of it. |
