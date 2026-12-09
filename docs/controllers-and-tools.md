@@ -52,6 +52,11 @@ Smart Component notes (RobotStudio 2026): `PoseMover.Pose` is a pose index (for 
 `POST mechanisms`: 0/1 = home/sync, 2 = Pose_0, 3 = Pose_180); PoseMover pulses `Executed` only while the simulation runs.
 PlaneSensor detects surface intersections: a plane lying entirely inside a solid senses nothing. An Attacher does not re-attach a
 child that is still attached elsewhere — detach first. Highlighter colouring is not visible in `GET screenshot`.
+Highlighter colours only temporarily: the original colour returns when `Active` goes to 0 or `Object` changes — for a lasting
+colour replace the part (Sink deletes it, a Source copies a differently coloured hidden template to the same pose, an Attacher
+re-attaches the copy). Connections pass only signal *changes*: an input that must start at 1 (e.g. fed from an SRLatch
+`InvOutput`) has to be set once with `POST signals/set`, and state left over from the previous simulation can fire edges at
+`SimulationStarted` — block such chains with a latch set by `SimulationEvents.SimulationStarted`.
 
 ## RAPID in station controllers
 
