@@ -59,3 +59,11 @@ child that is still attached elsewhere — detach first. Highlighter colouring i
 |---|---|---|
 | `GET /api/controllers/rapid?controllerId=` | | Tasks: execution status, modules (name, attributes), program pointer. |
 | `POST /api/controllers/rapid/load` | `controllerId, file` (absolute `.mod/.modx/.sys/.sysx`), `taskName?` (default T_ROB1), `deleteModules?[]` | Copies the file to HOME as `api_<name>`, deletes the named modules, loads with Replace under RAPID mastership, runs CheckProgram (`programErrors`), resets PP to main when there are none. RAPID must be stopped. **The file must be ASCII**: a UTF-8 file with diacritics makes `LoadModuleFromFile` return false (409 "Module was not loaded"). |
+
+## Simulation Setup and controller event log
+
+| Route | Body / query | Notes |
+|---|---|---|
+| `GET /api/simulation/setup` | — | Active simulation configuration per controller: `autoStartProgram`, `autoStopSimulation`, `runMode`, and per task `active`, `entryPoint`, `runMode`. |
+| `POST /api/simulation/setup` | `stationId, controllerId, taskName?` (default T_ROB1), `active?, entryPoint?, autoStartProgram?` | Undo step, `saved:false`. At least one value must be given. |
+| `GET /api/controllers/eventlog?controllerId=&count=` | `count` 1..200 (default 30) | Newest messages of the Common category (sequence, number, type, timestamp, title, body XML). First place to look when RAPID does not start in a simulation (e.g. 50xxx "Undefined Load" for tooldata with cog [0,0,0]). |
