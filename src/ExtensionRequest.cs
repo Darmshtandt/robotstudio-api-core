@@ -20,6 +20,7 @@ internal static class ExtensionRoutes
         ["/api/mechanisms"] = ["POST"],
         ["/api/mechanisms/pose"] = ["POST"],
         ["/api/tools/from-component"] = ["POST"],
+        ["/api/tools/delete"] = ["POST"],
         ["/api/controllers/panel"] = ["POST"],
         ["/api/controllers/restart"] = ["POST"],
         ["/api/controllers/taskframe"] = ["POST"],

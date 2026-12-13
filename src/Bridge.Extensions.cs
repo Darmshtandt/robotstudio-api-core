@@ -101,6 +101,7 @@ public static partial class Bridge
             "/api/library/components" => await AddLibraryComponent(station, json),
             "/api/mechanisms" => CreateMechanism(station, json),
             "/api/tools/from-component" => CreateToolFromComponent(station, json),
+            "/api/tools/delete" => DeleteTool(station, json),
             "/api/controllers/panel" => await SetControllerPanel(station, json),
             "/api/controllers/restart" => await RestartController(station, json),
             "/api/controllers/taskframe" => SetTaskFrame(station, json),
@@ -393,6 +394,26 @@ public static partial class Bridge
             return new { stationId = station.UniqueId, toolData = infos.Select(i => i.Name).ToArray(),
                 tool = ToolSnapshot(station, task, tool), tcpWorld = new[] { tcpWorld.t.x, tcpWorld.t.y, tcpWorld.t.z }, saved = false };
         });
+    }
+
+    // Removes a station tooldata declaration (e.g. one a PowerPac created in the wrong task).
+    // Only the station object; RAPID in the controller is not touched. The task's active tool is refused.
+    private static object DeleteTool(Station station, string json)
+    {
+        var r = StrictJson.Parse(json, "stationId", "toolId");
+        RequireEditableStation(station, r.Text("stationId"));
+        var id = r.Id("toolId");
+        var found = station.VirtualControllers.SelectMany(c => c.Tasks)
+            .SelectMany(t => t.DataDeclarations.OfType<RsToolData>().Select(tool => (task: t, tool)))
+            .Where(x => Guid.Parse(x.tool.UniqueId.ToString()) == id).ToArray();
+        if (found.Length != 1) throw new SceneConflictException("Tool not found among task data declarations");
+        var (task, tool) = found[0];
+        if (task.ActiveTool != null && task.ActiveTool.UniqueId == tool.UniqueId)
+            throw new SceneConflictException("Tool is the task's active tool");
+        var name = tool.Name;
+        bool ok = InUndoStep("delete tooldata", () => task.DataDeclarations.Remove(tool));
+        if (!ok) throw new SceneConflictException("Delete rejected by RobotStudio");
+        return new { stationId = station.UniqueId, toolId = id, name, taskId = task.UniqueId, deleted = true, saved = false };
     }
 
     // ---------- mechanisms ----------

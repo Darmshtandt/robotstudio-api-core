@@ -8,6 +8,7 @@ All bodies are `application/json` with `stationId`; IDs are station object GUIDs
 | `POST /api/controllers/restart` | `controllerId, mode?:warm\|istart\|pstart, mapMechanismIds?[], checkBaseFrame?` | `VirtualController.StartAsync`. Mapping works by the robot's library model name: a renamed robot makes RobotStudio show a manual-mapping dialog and the call times out. |
 | `POST /api/controllers/taskframe` | `controllerId, taskName?, translation, rotation, updateBaseFrames?` | Moves a mapped robot by its task frame (GUI Set Position); follow with a warm restart. |
 | `POST /api/tools/from-component` | `componentId, robotId, taskId, name?, toolData?, mass?(kg, default 1), synchronize?(default true)` | Copies a mounted library tool's `ToolDataInfo` (TCP, CoG, inertia) into the task as RsToolData. Needs RAPID stopped and MotorsOff. |
+| `POST /api/tools/delete` | `toolId` (from `GET tools`) | Removes a station tooldata declaration from its task (RAPID in the controller is not touched). Refuses the task's active tool (409). |
 | `POST /api/objects/delete` | `objectId` | Top-level station objects only, one undo step; attachments to/from it are removed. |
 | `POST /api/objects/detach` | `childId, keepPosition?(default true)` | RobotStudio restores the attach-time pose; by default the child stays where it is. |
 
